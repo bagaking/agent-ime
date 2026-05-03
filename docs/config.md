@@ -15,14 +15,14 @@ If that file does not exist, the app falls back to the bundled `templates.json`.
   "templates": [
     {
       "id": "review",
-      "title": "Review",
-      "trigger": "review",
-      "aliases": ["rev"],
-      "description": "Run a structured parallel review.",
-      "tags": ["review"],
+      "title": "中文评审",
+      "trigger": "评审",
+      "aliases": ["pingshen", "ps", "review-zh"],
+      "description": "生成结构化中文评审指令。",
+      "tags": ["review", "zh"],
       "body": [
-        { "kind": "text", "value": "Run a quiet parallel review.\n" },
-        { "kind": "text", "value": "Submit the result according to the configured rule." }
+        { "kind": "text", "value": "请进行一次结构化中文评审。\n" },
+        { "kind": "text", "value": "重点关注正确性、架构合理性、鲁棒性、复杂度、自解释性、工艺感和清晰程度。" }
       ]
     }
   ]
@@ -49,6 +49,27 @@ Optional fields:
 - `aliases`
 - `description`
 - `tags`
+
+Triggers and aliases are UTF-8 strings. A Chinese command can use a Chinese
+trigger such as `评审` and pinyin aliases such as `pingshen` or `ps`.
+
+## Usage Cache
+
+AgentIME records committed template ids in:
+
+```text
+~/Library/Application Support/AgentIME/usage.json
+```
+
+The cache stores only:
+
+- `template_id`
+- use count
+- last-used Unix timestamp
+
+It does not store typed input text, committed template body text, selected app
+content, or host application context. The Rust core uses this cache only as a
+small ranking boost among matching candidates.
 
 ## Validation Rules
 

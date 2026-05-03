@@ -32,8 +32,12 @@ Required before release:
 - select AgentIME from the input menu
 - type `revie` in TextEdit
 - verify `review` candidate appears
+- type `评审`, `pingshen`, or `ps`
+- verify the Chinese review candidate appears
 - commit candidate
 - verify expanded prompt text appears in TextEdit
+- commit one Chinese candidate twice and verify `usage.json` contains only
+  template id, use count, and timestamp
 - test at least one non-Apple app
 - uninstall or rollback cleanly
 

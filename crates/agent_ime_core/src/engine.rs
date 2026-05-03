@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use crate::usage::UsageCache;
 use crate::{
     Candidate, EngineError, Template, TemplateConfig, TemplateId, expansion, matching, validation,
 };
@@ -41,6 +42,13 @@ impl Engine {
 
     pub fn candidates(&self, input: &str) -> Vec<Candidate> {
         matching::candidates_for_templates(&self.templates, input)
+    }
+
+    pub fn candidates_with_usage(&self, input: &str, usage_cache: &UsageCache) -> Vec<Candidate> {
+        let mut candidates = self.candidates(input);
+        usage_cache.apply_boosts(&mut candidates);
+        matching::rank_candidates(&mut candidates);
+        candidates
     }
 
     pub fn expand(&self, template_id: &TemplateId) -> Result<String, EngineError> {

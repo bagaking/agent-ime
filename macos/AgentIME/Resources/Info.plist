@@ -31,6 +31,8 @@
     <key>tsInputMethodCharacterRepertoireKey</key>
     <array>
         <string>Latn</string>
+        <string>Hans</string>
+        <string>Hant</string>
     </array>
 </dict>
 </plist>

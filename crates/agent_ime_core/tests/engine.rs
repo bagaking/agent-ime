@@ -1,6 +1,6 @@
 use agent_ime_core::{
     Engine, EngineError, MatchKind, Template, TemplateBody, TemplateConfig, TemplateId,
-    TemplatePart,
+    TemplatePart, UsageCache,
 };
 
 fn template(
@@ -34,6 +34,13 @@ fn engine() -> Engine {
             ]),
         ),
         template(
+            "review_zh",
+            "中文评审",
+            "评审",
+            &["pingshen", "ps"],
+            TemplateBody::Text("请进行结构化中文评审。".to_string()),
+        ),
+        template(
             "rewrite",
             "Rewrite",
             "rewrite",
@@ -45,7 +52,7 @@ fn engine() -> Engine {
 }
 
 #[test]
-fn exact_prefix_and_alias_matching_are_deterministic() {
+fn exact_prefix_alias_and_chinese_matching_are_deterministic() {
     let engine = engine();
 
     let exact = engine.candidates("review");
@@ -63,6 +70,45 @@ fn exact_prefix_and_alias_matching_are_deterministic() {
     let prefix_alias = engine.candidates("crit");
     assert_eq!(prefix_alias[0].template_id, TemplateId::new("review"));
     assert_eq!(prefix_alias[0].match_kind, MatchKind::PrefixAlias);
+
+    let chinese_exact = engine.candidates("评审");
+    assert_eq!(chinese_exact[0].template_id, TemplateId::new("review_zh"));
+    assert_eq!(chinese_exact[0].match_kind, MatchKind::ExactTrigger);
+
+    let pinyin_alias = engine.candidates("pingsh");
+    assert_eq!(pinyin_alias[0].template_id, TemplateId::new("review_zh"));
+    assert_eq!(pinyin_alias[0].match_kind, MatchKind::PrefixAlias);
+}
+
+#[test]
+fn usage_cache_boosts_frequently_committed_templates_without_storing_input() {
+    let engine = Engine::new(vec![
+        template(
+            "review_a",
+            "Review A",
+            "review",
+            &[],
+            TemplateBody::Text("A".to_string()),
+        ),
+        template(
+            "review_b",
+            "Review B",
+            "review",
+            &[],
+            TemplateBody::Text("B".to_string()),
+        ),
+    ])
+    .expect("test engine should be valid");
+    let mut usage_cache = UsageCache::default();
+    usage_cache.record(&TemplateId::new("review_b"));
+
+    let candidates = engine.candidates_with_usage("review", &usage_cache);
+
+    assert_eq!(candidates[0].template_id, TemplateId::new("review_b"));
+    assert_eq!(
+        usage_cache.entries()[0].template_id,
+        TemplateId::new("review_b")
+    );
 }
 
 #[test]

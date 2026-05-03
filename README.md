@@ -4,7 +4,7 @@
 
 The first product target is a full macOS IME:
 
-- users type triggers such as `review` or `revie`
+- users type triggers such as `review`, `revie`, `评审`, or `pingshen`
 - the IME offers configured template candidates
 - committing a candidate expands it into a composed prompt or instruction
 - templates are available across applications through the system input method
@@ -66,6 +66,9 @@ User templates are loaded from:
 ```
 
 If that file does not exist, the app falls back to the bundled example templates.
+Chinese triggers and pinyin aliases are supported by the same template config.
+Committed template ids are recorded in `usage.json` to lightly boost repeated
+intent choices without storing typed text or application content.
 Release details are in [docs/release.md](docs/release.md).
 
 ## Current Gaps

@@ -22,6 +22,7 @@ enum RustBridgeError: Error {
     case engineUnavailable(String?)
     case queryFailed(String?)
     case expansionFailed(String?)
+    case usageRecordFailed(String?)
     case invalidCandidatePayload
 }
 
@@ -29,12 +30,21 @@ final class RustBridge {
     private let engine: OpaquePointer?
 
     static func defaultBridge() -> RustBridge {
-        RustBridge(configPath: RustBridge.defaultConfigPath())
+        RustBridge(
+            configPath: RustBridge.defaultConfigPath(),
+            usagePath: RustBridge.defaultUsagePath()
+        )
     }
 
-    init(configPath: String) {
-        engine = configPath.withCString { path in
-            agent_ime_engine_load_from_file(path)
+    init(configPath: String, usagePath: String?) {
+        engine = configPath.withCString { configPointer in
+            if let usagePath {
+                return usagePath.withCString { usagePointer in
+                    agent_ime_engine_load_from_files(configPointer, usagePointer)
+                }
+            }
+
+            return agent_ime_engine_load_from_files(configPointer, nil)
         }
     }
 
@@ -93,6 +103,19 @@ final class RustBridge {
         return String(cString: rawExpanded)
     }
 
+    func recordUsage(templateId: String) throws {
+        guard let engine else {
+            throw RustBridgeError.engineUnavailable(lastError())
+        }
+
+        let didRecord = templateId.withCString { idPointer in
+            agent_ime_record_template_usage(engine, idPointer)
+        }
+        if didRecord == false {
+            throw RustBridgeError.usageRecordFailed(lastError())
+        }
+    }
+
     private func lastError() -> String? {
         let rawError = agent_ime_last_error_message()
         guard let rawError else {
@@ -124,5 +147,19 @@ final class RustBridge {
         }
 
         return ""
+    }
+
+    private static func defaultUsagePath() -> String? {
+        applicationSupportDirectory()?
+            .appendingPathComponent("usage.json")
+            .path
+    }
+
+    private static func applicationSupportDirectory() -> URL? {
+        FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first?
+            .appendingPathComponent("AgentIME", isDirectory: true)
     }
 }

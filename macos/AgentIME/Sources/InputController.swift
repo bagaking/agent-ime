@@ -245,8 +245,17 @@ final class InputController: IMKInputController {
             return true
         }
         client.insertText(expanded, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
+        recordUsage(for: candidate)
         resetSession()
         return true
+    }
+
+    private func recordUsage(for candidate: TemplateCandidate) {
+        do {
+            try bridge.recordUsage(templateId: candidate.templateId)
+        } catch {
+            NSLog("AgentIME usage cache update failed: \(error)")
+        }
     }
 
     private func commitOriginalText(to sender: Any!) {

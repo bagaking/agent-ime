@@ -5,6 +5,7 @@ pub mod expansion;
 pub mod matching;
 pub mod model;
 mod normalization;
+pub mod usage;
 mod validation;
 
 pub use config::TemplateConfig;
@@ -14,3 +15,4 @@ pub use model::{
     Candidate, CandidateWire, MatchKind, MatchKindWire, Template, TemplateBody, TemplateId,
     TemplatePart,
 };
+pub use usage::{UsageCache, UsageEntry};

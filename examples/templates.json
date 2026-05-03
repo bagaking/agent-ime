@@ -19,6 +19,33 @@
       ]
     },
     {
+      "id": "review_zh",
+      "title": "中文评审",
+      "trigger": "评审",
+      "aliases": ["pingshen", "ps", "review-zh"],
+      "description": "生成结构化中文评审指令。",
+      "tags": ["review", "zh"],
+      "body": [
+        {
+          "kind": "text",
+          "value": "请进行一次结构化中文评审。\n"
+        },
+        {
+          "kind": "text",
+          "value": "重点关注正确性、架构合理性、鲁棒性、复杂度、自解释性、工艺感和清晰程度。"
+        }
+      ]
+    },
+    {
+      "id": "rewrite_zh",
+      "title": "中文改写",
+      "trigger": "改写",
+      "aliases": ["gaixie", "gx", "rewrite-zh"],
+      "description": "用中文清晰改写文本。",
+      "tags": ["writing", "zh"],
+      "body": "请用中文改写下面内容，保留原意，增强结构、清晰度和表达力度。"
+    },
+    {
       "id": "rewrite",
       "title": "Rewrite",
       "trigger": "rewrite",
@@ -29,4 +56,3 @@
     }
   ]
 }
-
