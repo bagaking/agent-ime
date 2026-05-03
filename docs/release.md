@@ -133,6 +133,25 @@ The dry-run verifies the app bundle exists, reads the bundle id and version from
 and notarization environment variables are present. It does not create a release
 installer.
 
+## Unsigned System-Level Development Package
+
+For local testing of System Settings behavior, build an unsigned development
+package:
+
+```bash
+./scripts/package-dev.sh
+```
+
+The package is written to:
+
+```text
+target/dist/AgentIME-dev.pkg
+```
+
+It installs AgentIME to `/Library/Input Methods/AgentIME.app`, matching the
+system-wide location used by third-party input methods. This package is only for
+local testing; public distribution must use the signed release packaging flow.
+
 ## Signed Release Packaging
 
 Create a signed and notarized package:
