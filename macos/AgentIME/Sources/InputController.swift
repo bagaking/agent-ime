@@ -4,7 +4,6 @@ import InputMethodKit
 @objc(InputController)
 final class InputController: IMKInputController {
     private static let enterCharacters: Set<String> = ["\r", "\n"]
-    private static let candidateCommitCharacters: Set<String> = [" "]
     private static let escapeCharacter = "\u{1B}"
     private static let deleteCharacter = "\u{7F}"
     // US keyboard virtual key codes for number-row keys 1 through 9.
@@ -22,13 +21,14 @@ final class InputController: IMKInputController {
         )
         panel?.setDismissesAutomatically(true)
         panel?.setSelectionKeys(Self.numberSelectionKeyCodes)
-        panel?.setAttributes([IMKCandidatesSendServerKeyEventFirst: NSNumber(value: false)])
+        panel?.setAttributes([IMKCandidatesSendServerKeyEventFirst: NSNumber(value: true)])
         return panel
     }()
 
     private var composition = ""
     private var currentCandidates: [TemplateCandidate] = []
     private var currentCandidateDisplayTexts: [String] = []
+    private var originalCandidateDisplayText: String?
     private var selectedCandidateKey: String?
     private var candidateByDisplayText: [String: TemplateCandidate] = [:]
 
@@ -41,21 +41,16 @@ final class InputController: IMKInputController {
             return false
         }
 
+        if let selectionIndex = candidateSelectionIndex(for: keyCode) {
+            return commitCandidate(atDisplayIndex: selectionIndex, to: sender)
+        }
+
         if Self.enterCharacters.contains(string) {
             return commitTopCandidate(to: sender)
         }
 
-        if Self.candidateCommitCharacters.contains(string) {
-            guard hasComposition else {
-                return false
-            }
-
-            if currentCandidates.isEmpty {
-                commitOriginalText(to: sender)
-                return false
-            }
-
-            return commitTopCandidate(to: sender)
+        if string == " " {
+            return commitSpace(to: sender)
         }
 
         if string == Self.escapeCharacter {
@@ -68,7 +63,7 @@ final class InputController: IMKInputController {
 
         guard shouldCompose(string, modifiers: flags) else {
             if hasComposition {
-                commitOriginalText(to: sender)
+                _ = commitOriginalText(to: sender)
             }
             return false
         }
@@ -79,7 +74,7 @@ final class InputController: IMKInputController {
 
         if currentCandidates.isEmpty {
             if wasComposing {
-                commitOriginalText(to: sender)
+                _ = commitOriginalText(to: sender)
                 return true
             }
 
@@ -119,7 +114,7 @@ final class InputController: IMKInputController {
     }
 
     override func commitComposition(_ sender: Any!) {
-        commitOriginalText(to: sender)
+        _ = commitOriginalText(to: sender)
     }
 
     override func cancelComposition() {
@@ -140,7 +135,7 @@ final class InputController: IMKInputController {
 
     override func deactivateServer(_ sender: Any!) {
         if hasComposition {
-            commitOriginalText(to: sender)
+            _ = commitOriginalText(to: sender)
         } else {
             resetSession()
         }
@@ -172,7 +167,7 @@ final class InputController: IMKInputController {
 
     override func inputControllerWillClose() {
         if hasComposition {
-            commitOriginalText(to: client())
+            _ = commitOriginalText(to: client())
         } else {
             resetSession()
         }
@@ -211,23 +206,66 @@ final class InputController: IMKInputController {
             return false
         }
 
-        let candidates = currentCandidates.isEmpty ? queryCandidates() : currentCandidates
-        let selected = selectedCandidateKey
-            .flatMap { selectedKey in candidateByDisplayText[selectedKey] }
-        guard let candidate = selected ?? candidates.first else {
-            commitOriginalText(to: sender)
-            return true
+        if currentCandidates.isEmpty {
+            refreshCandidates()
+        }
+
+        if let selectedCandidateKey {
+            return commitDisplayCandidate(displayText: selectedCandidateKey, to: sender)
+        }
+
+        return commitOriginalText(to: sender)
+    }
+
+    private func commitCandidate(displayText: String, to sender: Any!) {
+        _ = commitDisplayCandidate(displayText: displayText, to: sender)
+    }
+
+    private func commitCandidate(atDisplayIndex index: Int, to sender: Any!) -> Bool {
+        guard currentCandidateDisplayTexts.indices.contains(index) else {
+            return false
+        }
+
+        return commitDisplayCandidate(displayText: currentCandidateDisplayTexts[index], to: sender)
+    }
+
+    private func commitDisplayCandidate(displayText: String, to sender: Any!) -> Bool {
+        if displayText == originalCandidateDisplayText {
+            return commitOriginalText(to: sender)
+        }
+
+        guard let candidate = candidateByDisplayText[displayText] else {
+            return commitOriginalText(to: sender)
         }
 
         return commit(candidate: candidate, to: sender)
     }
 
-    private func commitCandidate(displayText: String, to sender: Any!) {
-        guard let candidate = candidateByDisplayText[displayText] else {
-            return
+    private func commitSpace(to sender: Any!) -> Bool {
+        guard hasComposition else {
+            return false
         }
 
-        _ = commit(candidate: candidate, to: sender)
+        if let selectedCandidateKey,
+           selectedCandidateKey != originalCandidateDisplayText,
+           let candidate = candidateByDisplayText[selectedCandidateKey] {
+            return commit(candidate: candidate, to: sender)
+        }
+
+        return commitOriginalText(to: sender, suffix: " ")
+    }
+
+    private func candidateSelectionIndex(for keyCode: Int) -> Int? {
+        guard hasComposition, currentCandidateDisplayTexts.isEmpty == false else {
+            return nil
+        }
+
+        guard let index = Self.numberSelectionKeyCodes.firstIndex(of: keyCode),
+              currentCandidateDisplayTexts.indices.contains(index) else {
+            return nil
+        }
+
+        return index
     }
 
     private func commit(candidate: TemplateCandidate, to sender: Any!) -> Bool {
@@ -241,7 +279,7 @@ final class InputController: IMKInputController {
         } catch {
             NSLog("AgentIME template expansion failed: \(error)")
             NSSound.beep()
-            commitOriginalText(to: sender)
+            _ = commitOriginalText(to: sender)
             return true
         }
         client.insertText(expanded, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
@@ -258,19 +296,20 @@ final class InputController: IMKInputController {
         }
     }
 
-    private func commitOriginalText(to sender: Any!) {
+    private func commitOriginalText(to sender: Any!, suffix: String = "") -> Bool {
         guard hasComposition else {
             resetSession()
-            return
+            return false
         }
 
         guard let client = sender as? IMKTextInput else {
             resetSession()
-            return
+            return false
         }
 
-        client.insertText(composition, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
+        client.insertText(composition + suffix, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
         resetSession()
+        return true
     }
 
     private func discardComposition(to sender: Any!) -> Bool {
@@ -330,14 +369,31 @@ final class InputController: IMKInputController {
     }
 
     private func rebuildCandidateDisplayMap() {
-        currentCandidateDisplayTexts = currentCandidates
+        candidateByDisplayText = [:]
+        originalCandidateDisplayText = nil
+
+        guard currentCandidates.isEmpty == false else {
+            currentCandidateDisplayTexts = []
+            return
+        }
+
+        let originalDisplayText = displayTextForOriginal()
+        originalCandidateDisplayText = originalDisplayText
+
+        let templateDisplayTexts = currentCandidates
             .enumerated()
             .map { index, candidate in
-                displayText(for: candidate, at: index)
+                displayText(for: candidate, at: index + 1)
             }
+
+        currentCandidateDisplayTexts = [originalDisplayText] + templateDisplayTexts
         candidateByDisplayText = Dictionary(
-            uniqueKeysWithValues: zip(currentCandidateDisplayTexts, currentCandidates)
+            uniqueKeysWithValues: zip(templateDisplayTexts, currentCandidates)
         )
+    }
+
+    private func displayTextForOriginal() -> String {
+        "1. \(composition)  [original]"
     }
 
     private func displayText(for candidate: TemplateCandidate, at index: Int) -> String {
@@ -373,6 +429,7 @@ final class InputController: IMKInputController {
         composition = ""
         currentCandidates = []
         currentCandidateDisplayTexts = []
+        originalCandidateDisplayText = nil
         selectedCandidateKey = nil
         candidateByDisplayText = [:]
         hideCandidatePanel()

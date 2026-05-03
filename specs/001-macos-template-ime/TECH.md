@@ -136,6 +136,17 @@ The first release can load bundled defaults if user config does not exist.
 
 InputMethodKit provides the system integration surface for custom macOS input methods. The host must expose the expected bundle metadata and input controller classes.
 
+The first IMK host is a template-candidate input method, not a full text
+conversion engine. It must keep the original composition as the first candidate
+and treat prompt templates as optional phrase candidates. Plain space commits
+the original composition plus a space; template expansion requires an explicit
+candidate selection or a selected template candidate followed by commit.
+
+This keeps ordinary text entry usable while the Rust engine focuses on
+template matching, ranking, expansion, and usage caching. Full Chinese/pinyin
+conversion should be handled by a dedicated engine integration, such as Rime,
+instead of being hand-rolled inside the template matcher.
+
 Release packaging must account for macOS signing and notarization for distribution outside local development.
 
 ## Source References Checked
@@ -143,4 +154,3 @@ Release packaging must account for macOS signing and notarization for distributi
 - Apple InputMethodKit documentation: https://developer.apple.com/documentation/inputmethodkit
 - Apple notarization documentation: https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution
 - Apple code signing documentation: https://developer.apple.com/documentation/security/code-signing-services
-

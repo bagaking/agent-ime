@@ -46,6 +46,12 @@ The IME should suggest candidates for:
 
 Fuzzy matching can be added after exact/prefix matching is reliable.
 
+Template suggestions must behave like user-defined phrase candidates, not like
+the only input path. The original typed text remains a candidate and normal text
+entry must remain possible even when a template trigger also matches. Plain
+space commits the original text plus a space unless the user has explicitly
+selected a template candidate.
+
 ### Composed Commit
 
 Submitting a candidate expands the template body into final committed text.
@@ -77,6 +83,7 @@ A GUI editor can come later. The engine should not depend on the editor.
 - template marketplace
 - multi-platform IME support
 - polished configuration GUI
+- full Chinese or pinyin conversion engine
 
 ## Future Capabilities
 
@@ -85,6 +92,8 @@ A GUI editor can come later. The engine should not depend on the editor.
 - template variables
 - template composition graphs
 - voice input as another source of text or command intent
+- integration with a real conversion engine, such as Rime, if AgentIME should
+  replace rather than complement a normal Chinese input method
 
 ## Acceptance Criteria
 
@@ -94,7 +103,8 @@ The first release candidate is acceptable when:
 - the IME can be selected from the system input source menu
 - typing a configured trigger offers at least one candidate
 - selecting a candidate commits expanded template text into the focused app
+- typing a configured trigger followed by plain space commits the original text
+  and does not accidentally expand the template
 - template matching and expansion have deterministic Rust tests
 - a release package can be built reproducibly
 - installation and rollback are documented
-
