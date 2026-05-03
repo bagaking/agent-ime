@@ -6,8 +6,10 @@
     <string>en</string>
     <key>CFBundleExecutable</key>
     <string>AgentIME</string>
+    <key>CFBundleDisplayName</key>
+    <string>AgentIME</string>
     <key>CFBundleIdentifier</key>
-    <string>dev.bagaking.agent-ime</string>
+    <string>dev.bagaking.inputmethod.AgentIME</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
@@ -18,10 +20,17 @@
     <string>0.1.0</string>
     <key>CFBundleVersion</key>
     <string>1</string>
+    <key>LSBackgroundOnly</key>
+    <true/>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
     <key>InputMethodConnectionName</key>
-    <string>AgentIME_Connection</string>
+    <string>dev.bagaking.inputmethod.AgentIME_Connection</string>
     <key>InputMethodServerControllerClass</key>
     <string>InputController</string>
+    <key>tsInputMethodCharacterRepertoireKey</key>
+    <array>
+        <string>Latn</string>
+    </array>
 </dict>
 </plist>
-
