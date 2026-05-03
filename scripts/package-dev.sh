@@ -93,6 +93,7 @@ set -euo pipefail
 
 APP="/Library/Input Methods/AgentIME.app"
 INFO_PLIST="$APP/Contents/Info.plist"
+TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 EXECUTABLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$INFO_PLIST")"
 VISIBLE_MODE="$(/usr/libexec/PlistBuddy -c 'Print :ComponentInputModeDict:tsVisibleInputModeOrderedArrayKey:0' "$INFO_PLIST")"
 MODE_SOURCE_ID="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInputModeListKey:$VISIBLE_MODE:TISInputSourceID" "$INFO_PLIST")"
@@ -103,6 +104,26 @@ test -x "$APP/Contents/MacOS/$EXECUTABLE_NAME"
 test -s "$APP/Contents/Resources/templates.json"
 test "$MODE_SOURCE_ID" = "$VISIBLE_MODE"
 test "$MODE_VISIBLE" = "true"
+
+CONSOLE_USER="$(/usr/bin/stat -f '%Su' /dev/console 2>/dev/null || true)"
+if [[ -n "$CONSOLE_USER" && "$CONSOLE_USER" != "root" && "$CONSOLE_USER" != "loginwindow" ]]; then
+  USER_HOME="$(/usr/bin/dscl . -read "/Users/$CONSOLE_USER" NFSHomeDirectory 2>/dev/null | /usr/bin/awk '{print $2}')"
+  USER_APP="$USER_HOME/Library/Input Methods/AgentIME.app"
+  if [[ -n "$USER_HOME" && -e "$USER_APP" ]]; then
+    BACKUP_DIR="$USER_HOME/Library/Input Methods/.AgentIME.disabled"
+    mkdir -p "$BACKUP_DIR"
+    /usr/bin/ditto "$USER_APP" "$BACKUP_DIR/AgentIME.$TIMESTAMP.app"
+    rm -rf "$USER_APP"
+    /usr/sbin/chown -R "$CONSOLE_USER:staff" "$BACKUP_DIR" || true
+  fi
+fi
+
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+if [[ -x "$LSREGISTER" ]]; then
+  "$LSREGISTER" -f "$APP" >/dev/null 2>&1 || true
+fi
+
+killall TextInputMenuAgent TextInputSwitcher imklaunchagent cfprefsd >/dev/null 2>&1 || true
 EOF
 
 chmod 755 "$PKG_SCRIPTS/postinstall"
