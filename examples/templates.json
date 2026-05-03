@@ -1,0 +1,32 @@
+{
+  "templates": [
+    {
+      "id": "review",
+      "title": "Review",
+      "trigger": "review",
+      "aliases": ["rev"],
+      "description": "Run a structured parallel review and submit the result.",
+      "tags": ["review", "agent"],
+      "body": [
+        {
+          "kind": "text",
+          "value": "Run a quiet parallel review.\n"
+        },
+        {
+          "kind": "text",
+          "value": "Submit the result according to the configured rule."
+        }
+      ]
+    },
+    {
+      "id": "rewrite",
+      "title": "Rewrite",
+      "trigger": "rewrite",
+      "aliases": ["rew"],
+      "description": "Rewrite selected text clearly.",
+      "tags": ["writing"],
+      "body": "Rewrite this text clearly while preserving the original intent."
+    }
+  ]
+}
+
