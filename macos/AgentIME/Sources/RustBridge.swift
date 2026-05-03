@@ -6,6 +6,7 @@ struct TemplateCandidate: Decodable {
     let trigger: String
     let preview: String
     let score: Int64
+    let matchKind: String
 
     enum CodingKeys: String, CodingKey {
         case templateId = "template_id"
@@ -13,44 +14,115 @@ struct TemplateCandidate: Decodable {
         case trigger
         case preview
         case score
+        case matchKind = "match_kind"
     }
 }
 
+enum RustBridgeError: Error {
+    case engineUnavailable(String?)
+    case queryFailed(String?)
+    case expansionFailed(String?)
+    case invalidCandidatePayload
+}
+
 final class RustBridge {
-    private var selectedTitle: String?
+    private let engine: OpaquePointer?
 
     static func defaultBridge() -> RustBridge {
-        RustBridge()
+        RustBridge(configPath: RustBridge.defaultConfigPath())
     }
 
-    func candidates(for input: String) -> [TemplateCandidate] {
-        // This placeholder keeps the InputMethodKit host shape reviewable while
-        // the generated C header/link step is added in the next slice.
-        if "review".hasPrefix(input.lowercased()) || input.lowercased() == "rev" {
-            return [
-                TemplateCandidate(
-                    templateId: "review",
-                    title: "Review",
-                    trigger: "review",
-                    preview: "Run a quiet parallel review.",
-                    score: 394
-                )
-            ]
+    init(configPath: String) {
+        engine = configPath.withCString { path in
+            agent_ime_engine_load_from_file(path)
         }
-
-        return []
     }
 
-    func selectCandidate(title: String) {
-        selectedTitle = title
+    deinit {
+        if let engine {
+            agent_ime_engine_free(engine)
+        }
     }
 
-    func expand(templateId: String) -> String? {
-        if templateId == "review" {
-            return "Run a quiet parallel review.\nSubmit the result according to the configured rule."
+    var startupError: String? {
+        if engine == nil {
+            return lastError()
         }
 
         return nil
     }
-}
 
+    func candidates(for input: String) throws -> [TemplateCandidate] {
+        guard let engine else {
+            throw RustBridgeError.engineUnavailable(lastError())
+        }
+
+        let rawJson = input.withCString { inputPointer in
+            agent_ime_query_candidates_json(engine, inputPointer)
+        }
+        guard let rawJson else {
+            throw RustBridgeError.queryFailed(lastError())
+        }
+        defer {
+            agent_ime_string_free(rawJson)
+        }
+
+        let json = String(cString: rawJson)
+        guard let data = json.data(using: .utf8) else {
+            throw RustBridgeError.invalidCandidatePayload
+        }
+
+        return try JSONDecoder().decode([TemplateCandidate].self, from: data)
+    }
+
+    func expand(templateId: String) throws -> String {
+        guard let engine else {
+            throw RustBridgeError.engineUnavailable(lastError())
+        }
+
+        let rawExpanded = templateId.withCString { idPointer in
+            agent_ime_expand_template(engine, idPointer)
+        }
+        guard let rawExpanded else {
+            throw RustBridgeError.expansionFailed(lastError())
+        }
+        defer {
+            agent_ime_string_free(rawExpanded)
+        }
+
+        return String(cString: rawExpanded)
+    }
+
+    private func lastError() -> String? {
+        let rawError = agent_ime_last_error_message()
+        guard let rawError else {
+            return nil
+        }
+        defer {
+            agent_ime_string_free(rawError)
+        }
+
+        return String(cString: rawError)
+    }
+
+    private static func defaultConfigPath() -> String {
+        let applicationSupport = FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first
+
+        let userConfig = applicationSupport?
+            .appendingPathComponent("AgentIME", isDirectory: true)
+            .appendingPathComponent("templates.json")
+
+        if let path = userConfig?.path, FileManager.default.fileExists(atPath: path) {
+            return path
+        }
+
+        if let bundledPath = Bundle.main.path(forResource: "templates", ofType: "json") {
+            return bundledPath
+        }
+
+        return ""
+    }
+}
