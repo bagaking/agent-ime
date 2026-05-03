@@ -34,6 +34,8 @@ fi
 
 FFI_LIB="$ROOT/target/$RUST_TARGET/release/libagent_ime_ffi.a"
 
+"$ROOT/scripts/build-icons.sh"
+
 rm -rf "$TMP_BUILD_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 

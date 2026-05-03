@@ -45,6 +45,10 @@ AGENT_IME_ARCH=x86_64 ./scripts/build-macos-host.sh
 
 The matching Rust target must be installed with `rustup target add`.
 
+The build also renders `macos/AgentIME/Assets/AgentIME.svg` and
+`macos/AgentIME/Assets/AgentIMEMenu.svg` into macOS icon resources. It requires
+`rsvg-convert`, `iconutil`, `tiffutil`, and `sips` on `PATH`.
+
 Local development builds may be unsigned while IME behavior is still under active
 development. macOS may still require the user to approve the input method in
 System Settings before it can be selected.

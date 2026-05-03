@@ -35,17 +35,21 @@ fi
 plutil -lint "$INFO_PLIST" >/dev/null
 
 BUNDLE_EXECUTABLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$INFO_PLIST")"
+BUNDLE_ICON_FILE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$INFO_PLIST")"
 BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INFO_PLIST")"
 INPUT_SOURCE_ID="$(/usr/libexec/PlistBuddy -c 'Print :TISInputSourceID' "$INFO_PLIST")"
 CONTROLLER_CLASS="$(/usr/libexec/PlistBuddy -c 'Print :InputMethodServerControllerClass' "$INFO_PLIST")"
 DELEGATE_CLASS="$(/usr/libexec/PlistBuddy -c 'Print :InputMethodServerDelegateClass' "$INFO_PLIST")"
 PRINCIPAL_CLASS="$(/usr/libexec/PlistBuddy -c 'Print :NSPrincipalClass' "$INFO_PLIST")"
 INTENDED_LANGUAGE="$(/usr/libexec/PlistBuddy -c 'Print :TISIntendedLanguage' "$INFO_PLIST")"
+INPUT_METHOD_ICON_FILE="$(/usr/libexec/PlistBuddy -c 'Print :tsInputMethodIconFileKey' "$INFO_PLIST")"
 VISIBLE_MODE="$(/usr/libexec/PlistBuddy -c 'Print :ComponentInputModeDict:tsVisibleInputModeOrderedArrayKey:0' "$INFO_PLIST")"
 MODE_SOURCE_ID="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInputModeListKey:$VISIBLE_MODE:TISInputSourceID" "$INFO_PLIST")"
 MODE_VISIBLE="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInputModeListKey:$VISIBLE_MODE:tsInputModeIsVisibleKey" "$INFO_PLIST")"
 MODE_LANGUAGE="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInputModeListKey:$VISIBLE_MODE:TISIntendedLanguage" "$INFO_PLIST")"
 MODE_SCRIPT="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInputModeListKey:$VISIBLE_MODE:tsInputModeScriptKey" "$INFO_PLIST")"
+MODE_MENU_ICON_FILE="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInputModeListKey:$VISIBLE_MODE:tsInputModeMenuIconFileKey" "$INFO_PLIST")"
+MODE_PALETTE_ICON_FILE="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInputModeListKey:$VISIBLE_MODE:tsInputModePaletteIconFileKey" "$INFO_PLIST")"
 
 if [[ ! -x "$APP/Contents/MacOS/$BUNDLE_EXECUTABLE" ]]; then
   echo "App bundle is missing executable Contents/MacOS/$BUNDLE_EXECUTABLE: $APP" >&2
@@ -54,6 +58,16 @@ fi
 
 if [[ ! -s "$APP/Contents/Resources/templates.json" ]]; then
   echo "App bundle is missing bundled templates: Contents/Resources/templates.json" >&2
+  exit 1
+fi
+
+if [[ ! -s "$APP/Contents/Resources/$BUNDLE_ICON_FILE" ]]; then
+  echo "App bundle is missing CFBundleIconFile resource: Contents/Resources/$BUNDLE_ICON_FILE" >&2
+  exit 1
+fi
+
+if [[ ! -s "$APP/Contents/Resources/$INPUT_METHOD_ICON_FILE" ]]; then
+  echo "App bundle is missing input method icon: Contents/Resources/$INPUT_METHOD_ICON_FILE" >&2
   exit 1
 fi
 
@@ -104,5 +118,15 @@ fi
 
 if [[ "$MODE_SCRIPT" != "smSimpChinese" ]]; then
   echo "Unexpected visible input mode script: $MODE_SCRIPT" >&2
+  exit 1
+fi
+
+if [[ "$MODE_MENU_ICON_FILE" != "$INPUT_METHOD_ICON_FILE" ]]; then
+  echo "Visible input mode menu icon mismatch: expected $INPUT_METHOD_ICON_FILE, got $MODE_MENU_ICON_FILE" >&2
+  exit 1
+fi
+
+if [[ "$MODE_PALETTE_ICON_FILE" != "$INPUT_METHOD_ICON_FILE" ]]; then
+  echo "Visible input mode palette icon mismatch: expected $INPUT_METHOD_ICON_FILE, got $MODE_PALETTE_ICON_FILE" >&2
   exit 1
 fi

@@ -54,6 +54,9 @@ with `AGENT_IME_ARCH=x86_64` for development builds or
 `AGENT_IME_RELEASE_ARCH=x86_64` for release packaging after installing the
 matching Rust target.
 
+The macOS host build renders app and input-menu icons from SVG sources, so
+`rsvg-convert`, `iconutil`, and `tiffutil` must be available.
+
 Local development install:
 
 ```bash
