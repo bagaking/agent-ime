@@ -77,6 +77,7 @@ require_app_artifact() {
     exit 1
   fi
 
+  "$ROOT/scripts/verify-app-bundle.sh" "$APP"
   APP_ARCHS="$(lipo -archs "$APP/Contents/MacOS/$BUNDLE_EXECUTABLE" 2>/dev/null || true)"
 }
 
@@ -105,6 +106,7 @@ prepare_pkgroot() {
   /usr/bin/ditto "$APP" "$PKG_ROOT/Library/Input Methods/AgentIME.app"
   plutil -lint "$PKG_ROOT/Library/Input Methods/AgentIME.app/Contents/Info.plist" >/dev/null
   test -x "$PKG_ROOT/Library/Input Methods/AgentIME.app/Contents/MacOS/$BUNDLE_EXECUTABLE"
+  "$ROOT/scripts/verify-app-bundle.sh" "$PKG_ROOT/Library/Input Methods/AgentIME.app"
 }
 
 prepare_pkg_scripts() {
@@ -130,10 +132,17 @@ EOF
 set -euo pipefail
 
 APP="/Library/Input Methods/AgentIME.app"
-EXECUTABLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+INFO_PLIST="$APP/Contents/Info.plist"
+EXECUTABLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$INFO_PLIST")"
+VISIBLE_MODE="$(/usr/libexec/PlistBuddy -c 'Print :ComponentInputModeDict:tsVisibleInputModeOrderedArrayKey:0' "$INFO_PLIST")"
+MODE_SOURCE_ID="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInputModeListKey:$VISIBLE_MODE:TISInputSourceID" "$INFO_PLIST")"
+MODE_VISIBLE="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInputModeListKey:$VISIBLE_MODE:tsInputModeIsVisibleKey" "$INFO_PLIST")"
 
-plutil -lint "$APP/Contents/Info.plist" >/dev/null
+plutil -lint "$INFO_PLIST" >/dev/null
 test -x "$APP/Contents/MacOS/$EXECUTABLE_NAME"
+test -s "$APP/Contents/Resources/templates.json"
+test "$MODE_SOURCE_ID" = "$VISIBLE_MODE"
+test "$MODE_VISIBLE" = "true"
 EOF
 
   chmod 755 "$PKG_SCRIPTS/preinstall" "$PKG_SCRIPTS/postinstall"

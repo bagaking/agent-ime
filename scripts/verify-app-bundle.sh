@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: ./scripts/verify-app-bundle.sh path/to/AgentIME.app
+
+Validate the built AgentIME app bundle before installing or packaging it.
+EOF
+}
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  usage
+  exit 0
+fi
+
+if [[ $# -ne 1 ]]; then
+  usage >&2
+  exit 64
+fi
+
+APP="$1"
+INFO_PLIST="$APP/Contents/Info.plist"
+
+if [[ ! -d "$APP" ]]; then
+  echo "App bundle does not exist: $APP" >&2
+  exit 1
+fi
+
+if [[ ! -f "$INFO_PLIST" ]]; then
+  echo "App bundle is missing Contents/Info.plist: $APP" >&2
+  exit 1
+fi
+
+plutil -lint "$INFO_PLIST" >/dev/null
+
+BUNDLE_EXECUTABLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$INFO_PLIST")"
+BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INFO_PLIST")"
+INPUT_SOURCE_ID="$(/usr/libexec/PlistBuddy -c 'Print :TISInputSourceID' "$INFO_PLIST")"
+CONTROLLER_CLASS="$(/usr/libexec/PlistBuddy -c 'Print :InputMethodServerControllerClass' "$INFO_PLIST")"
+DELEGATE_CLASS="$(/usr/libexec/PlistBuddy -c 'Print :InputMethodServerDelegateClass' "$INFO_PLIST")"
+PRINCIPAL_CLASS="$(/usr/libexec/PlistBuddy -c 'Print :NSPrincipalClass' "$INFO_PLIST")"
+INTENDED_LANGUAGE="$(/usr/libexec/PlistBuddy -c 'Print :TISIntendedLanguage' "$INFO_PLIST")"
+VISIBLE_MODE="$(/usr/libexec/PlistBuddy -c 'Print :ComponentInputModeDict:tsVisibleInputModeOrderedArrayKey:0' "$INFO_PLIST")"
+MODE_SOURCE_ID="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInputModeListKey:$VISIBLE_MODE:TISInputSourceID" "$INFO_PLIST")"
+MODE_VISIBLE="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInputModeListKey:$VISIBLE_MODE:tsInputModeIsVisibleKey" "$INFO_PLIST")"
+MODE_LANGUAGE="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInputModeListKey:$VISIBLE_MODE:TISIntendedLanguage" "$INFO_PLIST")"
+MODE_SCRIPT="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInputModeListKey:$VISIBLE_MODE:tsInputModeScriptKey" "$INFO_PLIST")"
+
+if [[ ! -x "$APP/Contents/MacOS/$BUNDLE_EXECUTABLE" ]]; then
+  echo "App bundle is missing executable Contents/MacOS/$BUNDLE_EXECUTABLE: $APP" >&2
+  exit 1
+fi
+
+if [[ ! -s "$APP/Contents/Resources/templates.json" ]]; then
+  echo "App bundle is missing bundled templates: Contents/Resources/templates.json" >&2
+  exit 1
+fi
+
+if [[ -z "$BUNDLE_ID" ]]; then
+  echo "App bundle has an empty CFBundleIdentifier." >&2
+  exit 1
+fi
+
+if [[ "$INPUT_SOURCE_ID" != "$BUNDLE_ID" ]]; then
+  echo "TISInputSourceID must match CFBundleIdentifier: expected $BUNDLE_ID, got $INPUT_SOURCE_ID" >&2
+  exit 1
+fi
+
+if [[ "$CONTROLLER_CLASS" != "InputController" ]]; then
+  echo "Unexpected InputMethodServerControllerClass: $CONTROLLER_CLASS" >&2
+  exit 1
+fi
+
+if [[ "$DELEGATE_CLASS" != "$CONTROLLER_CLASS" ]]; then
+  echo "InputMethodServerDelegateClass must match controller class: expected $CONTROLLER_CLASS, got $DELEGATE_CLASS" >&2
+  exit 1
+fi
+
+if [[ "$PRINCIPAL_CLASS" != "NSApplication" ]]; then
+  echo "Unexpected NSPrincipalClass: $PRINCIPAL_CLASS" >&2
+  exit 1
+fi
+
+if [[ "$INTENDED_LANGUAGE" != "zh-Hans" ]]; then
+  echo "Unexpected TISIntendedLanguage: $INTENDED_LANGUAGE" >&2
+  exit 1
+fi
+
+if [[ "$MODE_SOURCE_ID" != "$VISIBLE_MODE" ]]; then
+  echo "Visible input mode source id mismatch: expected $VISIBLE_MODE, got $MODE_SOURCE_ID" >&2
+  exit 1
+fi
+
+if [[ "$MODE_VISIBLE" != "true" ]]; then
+  echo "Visible input mode is not enabled: $VISIBLE_MODE" >&2
+  exit 1
+fi
+
+if [[ "$MODE_LANGUAGE" != "$INTENDED_LANGUAGE" ]]; then
+  echo "Visible input mode language mismatch: expected $INTENDED_LANGUAGE, got $MODE_LANGUAGE" >&2
+  exit 1
+fi
+
+if [[ "$MODE_SCRIPT" != "smSimpChinese" ]]; then
+  echo "Unexpected visible input mode script: $MODE_SCRIPT" >&2
+  exit 1
+fi

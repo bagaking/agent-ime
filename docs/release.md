@@ -27,6 +27,7 @@ packages are intentionally deferred until the build script grows a two-arch
 ```bash
 cargo test
 ./scripts/build-macos-host.sh
+./scripts/verify-app-bundle.sh target/macos/AgentIME.app
 ```
 
 Output:
@@ -58,7 +59,9 @@ Install for the current macOS user:
 ```
 
 The install script builds `target/macos/AgentIME.app`, backs up any existing
-development install, and copies the app to:
+development install, copies the app to the user input methods folder, registers
+the bundle with Text Input Services, adds its input mode to the current user's
+enabled input source list, and restarts macOS Text Input menu agents:
 
 ```text
 ~/Library/Input Methods/AgentIME.app
@@ -77,11 +80,13 @@ plutil -lint "$HOME/Library/Input Methods/AgentIME.app/Contents/Info.plist"
 EXECUTABLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$HOME/Library/Input Methods/AgentIME.app/Contents/Info.plist")"
 test -x "$HOME/Library/Input Methods/AgentIME.app/Contents/MacOS/$EXECUTABLE_NAME"
 /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$HOME/Library/Input Methods/AgentIME.app/Contents/Info.plist"
+swift ./scripts/check-input-source.swift --register "$HOME/Library/Input Methods/AgentIME.app"
 ```
 
-Then enable AgentIME in System Settings > Keyboard > Input Sources. If macOS
-keeps the previous input method process alive, log out and back in before
-testing the new build.
+Then confirm AgentIME in System Settings > Keyboard > Input Sources. If macOS
+does not show AgentIME immediately, quit and reopen System Settings after the
+install script refreshes Text Input services. Log out and back in only if macOS
+keeps an old input source cache or input method process alive.
 
 ## Local Development Uninstall And Rollback
 

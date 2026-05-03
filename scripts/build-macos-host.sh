@@ -52,7 +52,13 @@ swiftc \
   -o "$MACOS_DIR/AgentIME"
 
 cp "$ROOT/macos/AgentIME/Resources/Info.plist" "$CONTENTS_DIR/Info.plist"
+/usr/bin/ditto "$ROOT/macos/AgentIME/Resources" "$RESOURCES_DIR"
+rm -f "$RESOURCES_DIR/Info.plist"
 cp "$ROOT/examples/templates.json" "$RESOURCES_DIR/templates.json"
+
+codesign --force --deep --sign - "$TMP_BUILD_DIR" >/dev/null
+codesign --verify --deep --strict "$TMP_BUILD_DIR"
+"$ROOT/scripts/verify-app-bundle.sh" "$TMP_BUILD_DIR"
 
 BUILT_ARCHS="$(lipo -archs "$MACOS_DIR/AgentIME" 2>/dev/null || true)"
 if [[ "$BUILT_ARCHS" != "$ARCH" ]]; then

@@ -9,6 +9,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test
 ./scripts/build-macos-host.sh
+./scripts/verify-app-bundle.sh target/macos/AgentIME.app
 ./scripts/package-release.sh --dry-run
 ```
 
@@ -28,7 +29,9 @@ Required unit tests:
 Required before release:
 
 - install input method locally
-- enable it in macOS input source settings
+- verify the installed bundle exposes a visible `ComponentInputModeDict` mode
+- verify macOS Text Input Services indexes AgentIME and its Template input mode
+- verify AgentIME is present in the current user's enabled input source list
 - select AgentIME from the input menu
 - type `revie` in TextEdit
 - verify `review` candidate appears
@@ -60,6 +63,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test
 ./scripts/build-macos-host.sh
+./scripts/verify-app-bundle.sh target/macos/AgentIME.app
 ./scripts/package-release.sh --dry-run --skip-build
 ```
 

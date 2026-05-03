@@ -38,6 +38,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test
 ./scripts/build-macos-host.sh
+./scripts/verify-app-bundle.sh target/macos/AgentIME.app
 ./scripts/package-release.sh --dry-run --skip-build
 ```
 

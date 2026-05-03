@@ -56,6 +56,17 @@ bundle_executable() {
   /usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$1/Contents/Info.plist"
 }
 
+refresh_text_input_services() {
+  local app="$1"
+  local lsregister="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
+  if [[ -x "$lsregister" ]]; then
+    "$lsregister" -f "$app" >/dev/null 2>&1 || true
+  fi
+
+  killall TextInputMenuAgent TextInputSwitcher imklaunchagent >/dev/null 2>&1 || true
+}
+
 print_verification_steps() {
   local installed_executable="$1"
   cat <<EOF
@@ -63,10 +74,11 @@ Verification:
   plutil -lint "$DEST/Contents/Info.plist"
   test -x "$DEST/Contents/MacOS/$installed_executable"
   /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$DEST/Contents/Info.plist"
+  swift "$ROOT/scripts/check-input-source.swift" --register "$DEST"
 
-Then enable AgentIME in System Settings > Keyboard > Input Sources.
-If macOS keeps the previous input method process alive, log out and back in
-before testing the new build.
+Then confirm AgentIME in System Settings > Keyboard > Input Sources.
+If macOS keeps the previous input source cache alive, quit and reopen System
+Settings or log out and back in before testing the new build.
 EOF
 }
 
@@ -91,10 +103,11 @@ if [[ "$DRY_RUN" == "1" ]]; then
   echo "  EXECUTABLE_NAME=\"\$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' \"$DEST/Contents/Info.plist\")\""
   echo "  test -x \"$DEST/Contents/MacOS/\$EXECUTABLE_NAME\""
   echo "  /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \"$DEST/Contents/Info.plist\""
+  echo "  swift \"$ROOT/scripts/check-input-source.swift\" --register \"$DEST\""
   echo
-  echo "Then enable AgentIME in System Settings > Keyboard > Input Sources."
-  echo "If macOS keeps the previous input method process alive, log out and back in"
-  echo "before testing the new build."
+  echo "Then confirm AgentIME in System Settings > Keyboard > Input Sources."
+  echo "If macOS keeps the previous input source cache alive, quit and reopen System"
+  echo "Settings or log out and back in before testing the new build."
   exit 0
 fi
 
@@ -133,6 +146,7 @@ rm -rf "$TMP_DEST"
 plutil -lint "$TMP_DEST/Contents/Info.plist" >/dev/null
 TMP_EXECUTABLE_NAME="$(bundle_executable "$TMP_DEST")"
 test -x "$TMP_DEST/Contents/MacOS/$TMP_EXECUTABLE_NAME"
+"$ROOT/scripts/verify-app-bundle.sh" "$TMP_DEST"
 
 if [[ -e "$DEST" ]]; then
   mkdir -p "$BACKUP_DIR"
@@ -143,6 +157,15 @@ fi
 mv "$TMP_DEST" "$DEST"
 
 echo "Installed $DEST"
+refresh_text_input_services "$DEST"
+echo "Attempted to refresh macOS Text Input services"
+if ! command -v swift >/dev/null 2>&1; then
+  echo "Skipping Text Input Services indexing check because swift is not available." >&2
+elif swift "$ROOT/scripts/check-input-source.swift" --register "$DEST"; then
+  :
+else
+  echo "AgentIME is installed, but macOS has not indexed it yet. Quit and reopen System Settings or log out and back in." >&2
+fi
 print_verification_steps "$TMP_EXECUTABLE_NAME"
 
 if pgrep -x AgentIME >/dev/null 2>&1; then
