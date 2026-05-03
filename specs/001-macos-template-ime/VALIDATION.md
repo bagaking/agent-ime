@@ -5,12 +5,9 @@ Created: 2026-05-03
 ## Automated Checks
 
 ```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
 cargo test
-```
-
-Later:
-
-```bash
 ./scripts/build-macos-host.sh
 ./scripts/package-release.sh --dry-run
 ```
@@ -55,8 +52,12 @@ Required before public distribution:
 As of 2026-05-03:
 
 ```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
 cargo test
 ./scripts/build-macos-host.sh
+./scripts/package-release.sh --dry-run --skip-build
 ```
 
-Both commands pass locally.
+These commands pass locally. Manual IME validation and signed notarized release
+validation are still pending.

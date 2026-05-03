@@ -28,12 +28,48 @@ Read:
 - [specs/001-macos-template-ime/TECH.md](specs/001-macos-template-ime/TECH.md)
 - [specs/001-macos-template-ime/TASKS.md](specs/001-macos-template-ime/TASKS.md)
 - [specs/001-macos-template-ime/VALIDATION.md](specs/001-macos-template-ime/VALIDATION.md)
+- [docs/adr/0001-rust-core-swift-inputmethodkit-host.md](docs/adr/0001-rust-core-swift-inputmethodkit-host.md)
+- [docs/config.md](docs/config.md)
 
 ## Development
 
 ```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
 cargo test
+./scripts/build-macos-host.sh
+./scripts/package-release.sh --dry-run --skip-build
 ```
 
-macOS host build scripts will be added as the InputMethodKit shell becomes concrete.
+The built app is:
 
+```text
+target/macos/AgentIME.app
+```
+
+The default macOS build and release policy is `arm64`. Override deliberately
+with `AGENT_IME_ARCH=x86_64` for development builds or
+`AGENT_IME_RELEASE_ARCH=x86_64` for release packaging after installing the
+matching Rust target.
+
+Local development install:
+
+```bash
+./scripts/install-dev.sh --dry-run
+./scripts/install-dev.sh
+```
+
+User templates are loaded from:
+
+```text
+~/Library/Application Support/AgentIME/templates.json
+```
+
+If that file does not exist, the app falls back to the bundled example templates.
+Release details are in [docs/release.md](docs/release.md).
+
+## Current Gaps
+
+- Manual IME validation in TextEdit and one non-Apple app is still required.
+- Signed release packaging requires Apple Developer signing identities and a notarytool profile.
+- Context-aware recommendations and voice input are intentionally deferred.

@@ -2,27 +2,223 @@
 set -euo pipefail
 
 DRY_RUN=0
-if [[ "${1:-}" == "--dry-run" ]]; then
-  DRY_RUN=1
-fi
+SKIP_BUILD=0
+
+usage() {
+  cat <<'EOF'
+Usage: ./scripts/package-release.sh [--dry-run] [--skip-build]
+
+Prepare or inspect the AgentIME release packaging pipeline.
+
+Options:
+  --dry-run     Build or inspect artifacts and print the release package plan.
+  --skip-build  Reuse the existing target/macos/AgentIME.app artifact.
+  -h, --help    Show this help.
+
+Environment for signed release packaging:
+  DEVELOPER_ID_APPLICATION  Developer ID Application signing identity.
+  DEVELOPER_ID_INSTALLER    Developer ID Installer signing identity.
+  NOTARYTOOL_PROFILE        notarytool keychain profile.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run)
+      DRY_RUN=1
+      ;;
+    --skip-build)
+      SKIP_BUILD=1
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown argument: $1" >&2
+      usage >&2
+      exit 64
+      ;;
+  esac
+  shift
+done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="$ROOT/target/macos/AgentIME.app"
 DIST="$ROOT/target/dist"
+PKG_ROOT="$DIST/pkgroot"
+PKG_SCRIPTS="$DIST/pkg-scripts"
+COMPONENT_PKG="$DIST/AgentIME-component.pkg"
+INSTALLER_PKG="$DIST/AgentIME.pkg"
+BUNDLE_ID=""
+BUNDLE_VERSION=""
+BUNDLE_EXECUTABLE=""
+APP_ARCHS=""
+RELEASE_ARCH="${AGENT_IME_RELEASE_ARCH:-arm64}"
 
-"$ROOT/scripts/build-macos-host.sh"
+require_app_artifact() {
+  if [[ ! -d "$APP" ]]; then
+    echo "Expected app artifact does not exist: $APP" >&2
+    echo "Run ./scripts/build-macos-host.sh first or omit --skip-build." >&2
+    exit 1
+  fi
+
+  if [[ ! -f "$APP/Contents/Info.plist" ]]; then
+    echo "App artifact is missing Contents/Info.plist: $APP" >&2
+    exit 1
+  fi
+
+  BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")"
+  BUNDLE_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
+  BUNDLE_EXECUTABLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+
+  if [[ ! -x "$APP/Contents/MacOS/$BUNDLE_EXECUTABLE" ]]; then
+    echo "App artifact is missing executable Contents/MacOS/$BUNDLE_EXECUTABLE: $APP" >&2
+    exit 1
+  fi
+
+  APP_ARCHS="$(lipo -archs "$APP/Contents/MacOS/$BUNDLE_EXECUTABLE" 2>/dev/null || true)"
+}
+
+print_prereq() {
+  local name="$1"
+  local value="${!name:-}"
+  if [[ -n "$value" ]]; then
+    echo "  $name: set"
+  else
+    echo "  $name: missing"
+  fi
+}
+
+require_env() {
+  local name="$1"
+  local value="${!name:-}"
+  if [[ -z "$value" ]]; then
+    echo "Missing required environment variable: $name" >&2
+    exit 1
+  fi
+}
+
+prepare_pkgroot() {
+  rm -rf "$PKG_ROOT"
+  mkdir -p "$PKG_ROOT/Library/Input Methods"
+  /usr/bin/ditto "$APP" "$PKG_ROOT/Library/Input Methods/AgentIME.app"
+  plutil -lint "$PKG_ROOT/Library/Input Methods/AgentIME.app/Contents/Info.plist" >/dev/null
+  test -x "$PKG_ROOT/Library/Input Methods/AgentIME.app/Contents/MacOS/$BUNDLE_EXECUTABLE"
+}
+
+prepare_pkg_scripts() {
+  rm -rf "$PKG_SCRIPTS"
+  mkdir -p "$PKG_SCRIPTS"
+
+  cat >"$PKG_SCRIPTS/preinstall" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP="/Library/Input Methods/AgentIME.app"
+BACKUP_DIR="/Library/Input Methods/.AgentIME.backups"
+TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
+
+if [[ -e "$APP" ]]; then
+  mkdir -p "$BACKUP_DIR"
+  /usr/bin/ditto "$APP" "$BACKUP_DIR/AgentIME.$TIMESTAMP.app"
+fi
+EOF
+
+  cat >"$PKG_SCRIPTS/postinstall" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP="/Library/Input Methods/AgentIME.app"
+EXECUTABLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+
+plutil -lint "$APP/Contents/Info.plist" >/dev/null
+test -x "$APP/Contents/MacOS/$EXECUTABLE_NAME"
+EOF
+
+  chmod 755 "$PKG_SCRIPTS/preinstall" "$PKG_SCRIPTS/postinstall"
+}
+
+if [[ "$SKIP_BUILD" == "0" ]]; then
+  export AGENT_IME_ARCH="$RELEASE_ARCH"
+  "$ROOT/scripts/build-macos-host.sh"
+fi
+
+require_app_artifact
+
+if [[ "$APP_ARCHS" != "$RELEASE_ARCH" ]]; then
+  echo "App architecture mismatch: expected $RELEASE_ARCH, got ${APP_ARCHS:-unknown}" >&2
+  echo "Rebuild with AGENT_IME_RELEASE_ARCH=$RELEASE_ARCH or choose a matching release architecture." >&2
+  exit 1
+fi
 
 mkdir -p "$DIST"
 
 if [[ "$DRY_RUN" == "1" ]]; then
   echo "Dry run package plan:"
+  if [[ "$SKIP_BUILD" == "1" ]]; then
+    echo "  build: skipped by --skip-build"
+  else
+    echo "  build: completed with $ROOT/scripts/build-macos-host.sh"
+  fi
   echo "  app: $APP"
+  echo "  bundle id: $BUNDLE_ID"
+  echo "  version: $BUNDLE_VERSION"
+  echo "  executable: $BUNDLE_EXECUTABLE"
+  echo "  executable archs: ${APP_ARCHS:-unknown}"
+  echo "  release arch policy: $RELEASE_ARCH"
   echo "  dist: $DIST"
-  echo "  next: codesign, productbuild/pkgbuild, notarize, staple"
+  echo
+  echo "Unsigned development build:"
+  echo "  install locally with ./scripts/install-dev.sh"
+  echo "  uninstall with ./scripts/uninstall-dev.sh"
+  echo
+  echo "Signed release packaging plan:"
+  echo "  1. codesign --force --options runtime --timestamp --sign \"\$DEVELOPER_ID_APPLICATION\" \"$APP\""
+  echo "  2. copy signed app to \"$PKG_ROOT/Library/Input Methods/AgentIME.app\""
+  echo "  3. write pkg scripts to \"$PKG_SCRIPTS\" for preinstall backup and postinstall validation"
+  echo "  4. pkgbuild --root \"$PKG_ROOT\" --scripts \"$PKG_SCRIPTS\" --install-location \"/\" --identifier \"$BUNDLE_ID.pkg.component\" --version \"$BUNDLE_VERSION\" \"$COMPONENT_PKG\""
+  echo "  5. productbuild --package \"$COMPONENT_PKG\" --sign \"\$DEVELOPER_ID_INSTALLER\" \"$INSTALLER_PKG\""
+  echo "  6. xcrun notarytool submit \"$INSTALLER_PKG\" --keychain-profile \"\$NOTARYTOOL_PROFILE\" --wait"
+  echo "  7. xcrun stapler staple \"$INSTALLER_PKG\""
+  echo "  8. spctl -a -vv -t install \"$INSTALLER_PKG\""
+  echo
+  echo "Release prerequisites:"
+  print_prereq DEVELOPER_ID_APPLICATION
+  print_prereq DEVELOPER_ID_INSTALLER
+  print_prereq NOTARYTOOL_PROFILE
   exit 0
 fi
 
-echo "Release packaging is not complete yet."
-echo "Use --dry-run to verify the current build pipeline."
-exit 1
+require_env DEVELOPER_ID_APPLICATION
+require_env DEVELOPER_ID_INSTALLER
+require_env NOTARYTOOL_PROFILE
 
+codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID_APPLICATION" "$APP"
+codesign --verify --strict --verbose=2 "$APP"
+
+prepare_pkgroot
+prepare_pkg_scripts
+
+rm -f "$COMPONENT_PKG" "$INSTALLER_PKG"
+
+pkgbuild \
+  --root "$PKG_ROOT" \
+  --scripts "$PKG_SCRIPTS" \
+  --install-location "/" \
+  --identifier "$BUNDLE_ID.pkg.component" \
+  --version "$BUNDLE_VERSION" \
+  "$COMPONENT_PKG"
+
+productbuild \
+  --package "$COMPONENT_PKG" \
+  --sign "$DEVELOPER_ID_INSTALLER" \
+  "$INSTALLER_PKG"
+
+pkgutil --check-signature "$INSTALLER_PKG"
+xcrun notarytool submit "$INSTALLER_PKG" --keychain-profile "$NOTARYTOOL_PROFILE" --wait
+xcrun stapler staple "$INSTALLER_PKG"
+xcrun stapler validate "$INSTALLER_PKG"
+spctl -a -vv -t install "$INSTALLER_PKG"
+
+echo "Built signed release package: $INSTALLER_PKG"
