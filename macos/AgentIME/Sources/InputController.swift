@@ -3,6 +3,16 @@ import InputMethodKit
 
 @objc(InputController)
 final class InputController: IMKInputController {
+    private enum HandledKeyCommand: Equatable {
+        case commitOriginal
+        case cancel
+        case deleteBackward
+        case moveLeft
+        case moveRight
+        case moveDown
+        case moveUp
+    }
+
     private static let enterCharacters: Set<String> = ["\r", "\n"]
     private static let escapeCharacter = "\u{1B}"
     private static let deleteCharacter = "\u{7F}"
@@ -28,6 +38,7 @@ final class InputController: IMKInputController {
     private var selectedCandidateIndex: Int?
     private var defaultCommitIndex: Int?
     private var candidatePageStart = 0
+    private var lastHandledKeyEvent: (eventNumber: Int, command: HandledKeyCommand)?
 
     private var hasComposition: Bool {
         !composition.isEmpty
@@ -99,11 +110,13 @@ final class InputController: IMKInputController {
         if hasComposition {
             switch Int(event.keyCode) {
             case Self.deleteKeyCode:
+                markHandledKeyEvent(.deleteBackward, event: event)
                 return deleteBackward(to: sender)
             case Self.rightArrowKeyCode:
                 guard settings.leftRightPagingEnabled, hasNoCommandModifiers(event.modifierFlags) else {
                     return true
                 }
+                markHandledKeyEvent(.moveRight, event: event)
                 pageCandidates(delta: 1)
                 updateCandidatePanel(to: sender)
                 return true
@@ -111,6 +124,7 @@ final class InputController: IMKInputController {
                 guard settings.leftRightPagingEnabled, hasNoCommandModifiers(event.modifierFlags) else {
                     return true
                 }
+                markHandledKeyEvent(.moveLeft, event: event)
                 pageCandidates(delta: -1)
                 updateCandidatePanel(to: sender)
                 return true
@@ -118,12 +132,14 @@ final class InputController: IMKInputController {
                 guard visibleCandidates.isEmpty == false else {
                     return true
                 }
+                markHandledKeyEvent(.moveDown, event: event)
                 moveSelection(delta: 1)
                 return true
             case Self.upArrowKeyCode:
                 guard visibleCandidates.isEmpty == false else {
                     return true
                 }
+                markHandledKeyEvent(.moveUp, event: event)
                 moveSelection(delta: -1)
                 return true
             default:
@@ -133,6 +149,16 @@ final class InputController: IMKInputController {
 
         guard let string = event.characters, string.isEmpty == false else {
             return false
+        }
+
+        if hasComposition, Self.enterCharacters.contains(string) {
+            markHandledKeyEvent(.commitOriginal, event: event)
+            return commitOriginalText(to: sender)
+        }
+
+        if hasComposition, string == Self.escapeCharacter {
+            markHandledKeyEvent(.cancel, event: event)
+            return discardComposition(to: sender)
         }
 
         return inputText(
@@ -155,21 +181,42 @@ final class InputController: IMKInputController {
         switch aSelector {
         case #selector(NSResponder.insertNewline(_:)),
             #selector(NSResponder.insertLineBreak(_:)):
+            if consumeDuplicateCommand(.commitOriginal) {
+                return true
+            }
             return commitOriginalText(to: sender)
         case #selector(NSResponder.deleteBackward(_:)):
+            if consumeDuplicateCommand(.deleteBackward) {
+                return true
+            }
             return deleteBackward(to: sender)
         case #selector(NSResponder.deleteForward(_:)):
             return hasComposition
         case #selector(NSResponder.cancelOperation(_:)),
             Self.cancelSelector:
+            if consumeDuplicateCommand(.cancel) {
+                return true
+            }
             return discardComposition(to: sender)
         case #selector(NSResponder.moveDown(_:)):
+            if consumeDuplicateCommand(.moveDown) {
+                return true
+            }
             return moveSelectionByCommand(delta: 1)
         case #selector(NSResponder.moveUp(_:)):
+            if consumeDuplicateCommand(.moveUp) {
+                return true
+            }
             return moveSelectionByCommand(delta: -1)
         case #selector(NSResponder.moveRight(_:)):
+            if consumeDuplicateCommand(.moveRight) {
+                return true
+            }
             return pageCandidatesByCommand(delta: 1, sender: sender)
         case #selector(NSResponder.moveLeft(_:)):
+            if consumeDuplicateCommand(.moveLeft) {
+                return true
+            }
             return pageCandidatesByCommand(delta: -1, sender: sender)
         case #selector(NSResponder.deleteToBeginningOfLine(_:)),
             #selector(NSResponder.deleteToBeginningOfParagraph(_:)),
@@ -412,6 +459,25 @@ final class InputController: IMKInputController {
         }
     }
 
+    private func markHandledKeyEvent(_ command: HandledKeyCommand, event: NSEvent) {
+        lastHandledKeyEvent = (event.eventNumber, command)
+    }
+
+    private func consumeDuplicateCommand(_ command: HandledKeyCommand) -> Bool {
+        guard let currentEvent = NSApp.currentEvent,
+              let lastHandledKeyEvent else {
+            return false
+        }
+
+        self.lastHandledKeyEvent = nil
+        guard lastHandledKeyEvent.eventNumber == currentEvent.eventNumber,
+              lastHandledKeyEvent.command == command else {
+            return false
+        }
+
+        return true
+    }
+
     private func deleteBackward(to sender: Any!) -> Bool {
         guard hasComposition else {
             return false
@@ -422,11 +488,11 @@ final class InputController: IMKInputController {
         selectedCandidateIndex = nil
 
         if hasComposition {
+            updateMarkedText(to: sender)
             refreshCandidates()
             if currentCandidates.isEmpty {
                 restoreCompositionBarOnly()
             }
-            updateMarkedText(to: sender)
             updateCandidatePanel(to: sender)
         } else {
             clearMarkedText(to: sender)

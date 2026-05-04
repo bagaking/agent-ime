@@ -63,6 +63,8 @@ Required before release:
 - verify pressing Backspace after candidates appear removes one composition
   character, keeps marked text active, and does not commit partial text into the
   host app
+- type `cs`, press Backspace once, and verify the composition stays active as
+  `c` instead of being deleted twice or committed to the host app
 - create `~/Library/Application Support/AgentIME/settings.json` with
   `"visible_candidate_limit": 5`, restart AgentIME, and verify the candidate
   list pages after five selectable candidates
