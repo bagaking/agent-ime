@@ -50,6 +50,8 @@ Required before release:
 - type `cesh`
 - verify `测试` or another plausible Chinese Rime candidate appears before the
   user completes `ceshi`
+- type `wom` and `zhex`
+- verify `我们` and `这些` appear before the final syllable is fully typed
 - type `review`
 - verify a selectable English candidate appears, and verify plain space still
   commits `review ` instead of expanding the prompt
@@ -58,6 +60,9 @@ Required before release:
 - verify original text does not consume a candidate number
 - press left and right arrows while composing and verify the candidate panel
   stays visible while the candidate list pages
+- verify pressing Backspace after candidates appear removes one composition
+  character, keeps marked text active, and does not commit partial text into the
+  host app
 - create `~/Library/Application Support/AgentIME/settings.json` with
   `"visible_candidate_limit": 5`, restart AgentIME, and verify the candidate
   list pages after five selectable candidates

@@ -68,25 +68,31 @@ RimeApi* api() {
 bool context_candidates(RimeSessionId session,
                         size_t limit,
                         AgentImeRimeCandidateList* output) {
-  RimeContext context;
-  std::memset(&context, 0, sizeof(context));
-  RIME_STRUCT_INIT(RimeContext, context);
-  if (!api()->get_context(session, &context)) {
+  RimeCandidateListIterator iterator;
+  std::memset(&iterator, 0, sizeof(iterator));
+  if (!api()->candidate_list_begin(session, &iterator)) {
     return false;
   }
 
-  const int available = std::max(0, context.menu.num_candidates);
-  const size_t count = std::min(limit, static_cast<size_t>(available));
-  output->count = count;
-  output->candidates = count == 0 ? nullptr : new AgentImeRimeCandidate[count];
+  std::vector<AgentImeRimeCandidate> candidates;
+  candidates.reserve(limit);
+  while (candidates.size() < limit && api()->candidate_list_next(&iterator)) {
+    if (!iterator.candidate.text || std::strlen(iterator.candidate.text) == 0) {
+      continue;
+    }
 
-  for (size_t i = 0; i < count; ++i) {
-    const RimeCandidate& candidate = context.menu.candidates[i];
-    output->candidates[i].text = copy_string(candidate.text);
-    output->candidates[i].comment = copy_string(candidate.comment);
+    candidates.push_back({
+        copy_string(iterator.candidate.text),
+        copy_string(iterator.candidate.comment),
+    });
   }
+  api()->candidate_list_end(&iterator);
 
-  api()->free_context(&context);
+  output->count = candidates.size();
+  output->candidates = output->count == 0 ? nullptr : new AgentImeRimeCandidate[output->count];
+  for (size_t i = 0; i < output->count; ++i) {
+    output->candidates[i] = candidates[i];
+  }
   return true;
 }
 

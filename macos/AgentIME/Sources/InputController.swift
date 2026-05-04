@@ -8,6 +8,7 @@ final class InputController: IMKInputController {
     private static let deleteCharacter = "\u{7F}"
     private static let forwardDeleteCharacter = "\u{F728}"
     private static let cancelSelector = NSSelectorFromString("cancel:")
+    private static let deleteKeyCode = 51
     private static let leftArrowKeyCode = 123
     private static let rightArrowKeyCode = 124
     private static let downArrowKeyCode = 125
@@ -90,8 +91,64 @@ final class InputController: IMKInputController {
         return true
     }
 
+    override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
+        guard let event, event.type == .keyDown else {
+            return false
+        }
+
+        if hasComposition {
+            switch Int(event.keyCode) {
+            case Self.deleteKeyCode:
+                return deleteBackward(to: sender)
+            case Self.rightArrowKeyCode:
+                guard settings.leftRightPagingEnabled, hasNoCommandModifiers(event.modifierFlags) else {
+                    return true
+                }
+                pageCandidates(delta: 1)
+                updateCandidatePanel(to: sender)
+                return true
+            case Self.leftArrowKeyCode:
+                guard settings.leftRightPagingEnabled, hasNoCommandModifiers(event.modifierFlags) else {
+                    return true
+                }
+                pageCandidates(delta: -1)
+                updateCandidatePanel(to: sender)
+                return true
+            case Self.downArrowKeyCode:
+                guard visibleCandidates.isEmpty == false else {
+                    return true
+                }
+                moveSelection(delta: 1)
+                return true
+            case Self.upArrowKeyCode:
+                guard visibleCandidates.isEmpty == false else {
+                    return true
+                }
+                moveSelection(delta: -1)
+                return true
+            default:
+                break
+            }
+        }
+
+        guard let string = event.characters, string.isEmpty == false else {
+            return false
+        }
+
+        return inputText(
+            string,
+            key: Int(event.keyCode),
+            modifiers: Int(event.modifierFlags.rawValue),
+            client: sender
+        )
+    }
+
     override func inputText(_ string: String!, client sender: Any!) -> Bool {
         inputText(string, key: 0, modifiers: 0, client: sender)
+    }
+
+    override func recognizedEvents(_ sender: Any!) -> Int {
+        Int(NSEvent.EventTypeMask.keyDown.rawValue)
     }
 
     override func didCommand(by aSelector: Selector!, client sender: Any!) -> Bool {
@@ -135,7 +192,12 @@ final class InputController: IMKInputController {
     }
 
     override func commitComposition(_ sender: Any!) {
-        _ = commitOriginalText(to: sender)
+        guard hasComposition else {
+            resetSession()
+            return
+        }
+
+        updateMarkedText(to: sender)
     }
 
     override func cancelComposition() {
@@ -272,7 +334,10 @@ final class InputController: IMKInputController {
     }
 
     private func hasNoCommandModifiers(_ flags: Int) -> Bool {
-        let modifiers = NSEvent.ModifierFlags(rawValue: UInt(flags))
+        hasNoCommandModifiers(NSEvent.ModifierFlags(rawValue: UInt(flags)))
+    }
+
+    private func hasNoCommandModifiers(_ modifiers: NSEvent.ModifierFlags) -> Bool {
         return modifiers.intersection([.command, .control, .option, .shift]).isEmpty
     }
 

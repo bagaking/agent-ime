@@ -12,7 +12,7 @@ use fs2::FileExt;
 
 mod rime;
 
-const RIME_PREFETCH_CANDIDATE_LIMIT: usize = 16;
+const RIME_PREFETCH_CANDIDATE_LIMIT: usize = 64;
 const RIME_PREFIX_COMPLETION_QUERY_LIMIT: usize = 24;
 
 pub struct AgentImeEngine {
@@ -561,9 +561,9 @@ fn pinyin_prefix_completions(input: &str) -> Vec<String> {
 
 fn pinyin_prefix_completions_for_segment(segment: &str) -> Vec<String> {
     let mut completions = Vec::new();
-    for split in 0..segment.len() {
+    for split in 0..=segment.len() {
         let (head, tail) = segment.split_at(split);
-        if tail.len() < 2 || !can_segment_as_pinyin(head) {
+        if tail.is_empty() || !can_segment_as_pinyin(head) {
             continue;
         }
 
@@ -572,7 +572,13 @@ fn pinyin_prefix_completions_for_segment(segment: &str) -> Vec<String> {
             .copied()
             .filter(|syllable| syllable.starts_with(tail) && *syllable != tail)
             .collect::<Vec<_>>();
-        syllables.sort_by_key(|syllable| (preferred_syllable_rank(tail, syllable), syllable.len()));
+        syllables.sort_by_key(|syllable| {
+            (
+                preferred_syllable_rank(tail, syllable),
+                tail.len().abs_diff(syllable.len()),
+                syllable.len(),
+            )
+        });
         completions.extend(
             syllables
                 .into_iter()
@@ -642,6 +648,38 @@ fn pinyin_syllables() -> &'static [&'static str] {
 
 fn preferred_syllable_rank(prefix: &str, syllable: &str) -> usize {
     let preferred = match prefix {
+        "b" => &["bu", "ba", "bei", "ban", "bang", "ben", "beng", "bi", "bo"][..],
+        "c" => &["ci", "ce", "cong", "cai", "can", "cang", "cao", "cu", "cuo"][..],
+        "d" => &["de", "di", "da", "dan", "dang", "dao", "dou", "du", "duo"][..],
+        "f" => &["fa", "fang", "fei", "fen", "feng", "fo", "fou", "fu"][..],
+        "g" => &["ge", "guo", "gai", "gan", "gang", "gao", "gong", "gu"][..],
+        "h" => &["he", "hao", "hai", "han", "hang", "hou", "hu", "huo"][..],
+        "j" => &["ji", "jia", "jian", "jiang", "jiao", "jie", "jin", "jing"][..],
+        "k" => &["ke", "kai", "kan", "kang", "kao", "kou", "ku", "kuo"][..],
+        "l" => &[
+            "le", "li", "lia", "lian", "liang", "liao", "lin", "ling", "luo",
+        ][..],
+        "m" => &[
+            "men", "me", "ma", "mai", "man", "mang", "mao", "mei", "ming",
+        ][..],
+        "n" => &[
+            "ni", "na", "nai", "nan", "nang", "nao", "nei", "nen", "neng",
+        ][..],
+        "p" => &[
+            "pin", "ping", "pa", "pai", "pan", "pang", "pao", "pei", "pu",
+        ][..],
+        "q" => &["qi", "qian", "qiang", "qiao", "qie", "qin", "qing", "qu"][..],
+        "r" => &["ren", "re", "ran", "rang", "rao", "ri", "rong", "ru"][..],
+        "s" => &["shi", "si", "san", "sang", "sao", "se", "sen", "song", "su"][..],
+        "t" => &[
+            "ta", "tai", "tan", "tang", "tao", "te", "teng", "ti", "tong",
+        ][..],
+        "w" => &["wo", "wei", "wan", "wang", "wen", "weng", "wu", "wai"][..],
+        "x" => &["xie", "xi", "xia", "xian", "xiang", "xiao", "xin", "xing"][..],
+        "y" => &["yi", "you", "ya", "yan", "yang", "yao", "ye", "yin", "ying"][..],
+        "z" => &[
+            "zhe", "zhi", "zi", "zan", "zang", "zao", "zei", "zen", "zeng",
+        ][..],
         "sh" => &[
             "shi", "shu", "shan", "shen", "shang", "sheng", "shuo", "shou", "shui", "sha", "she",
         ][..],

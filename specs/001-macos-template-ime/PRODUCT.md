@@ -16,6 +16,11 @@ commit: <expanded review prompt configured by the user>
 
 The IME should feel like a command-aware input method, not a terminal-only helper.
 
+AgentIME must first behave like a reliable general-purpose input method. Prompt
+templates, BYOK model settings, and AI-assisted recommendations are additive
+layers on top of the IME foundation, not replacements for normal text entry,
+candidate editing, paging, punctuation, and per-user configuration.
+
 ## Primary User
 
 A user who repeatedly types structured prompts, commands, reviews, or workflow instructions across different macOS apps.
@@ -139,10 +144,17 @@ settings can be changed without manually editing JSON.
 
 ## Future Capabilities
 
+- a full input-method foundation pass covering punctuation modes, candidate
+  paging, candidate deletion, user dictionary import/export, schema switching,
+  simplified/traditional toggles, ASCII mode, hotkeys, and per-app behavior
+  before AI features become default
 - context providers that inspect focused app, selected text, or surrounding text where allowed
 - smarter ranking based on usage
 - template variables
 - template composition graphs
+- BYOK provider settings for OpenAI-compatible and local model endpoints
+- AI candidate generation and intent caching, gated behind explicit user
+  configuration and privacy disclosure
 - voice input as another source of text or command intent
 - richer Rime controls, including paging, schema switching, punctuation modes,
   and user dictionary management

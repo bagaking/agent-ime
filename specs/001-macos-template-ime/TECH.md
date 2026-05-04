@@ -166,6 +166,12 @@ and its dylib closure into `Contents/Frameworks` and rewrites install names to
 
 InputMethodKit provides the system integration surface for custom macOS input methods. The host must expose the expected bundle metadata and input controller classes.
 
+The host must explicitly return `NSKeyDownMask` from `recognizedEvents:` so
+InputMethodKit consistently routes key-down events through `handleEvent:client:`.
+Backspace, Esc, arrow navigation, number selection, Enter, and Space are
+handled before normal text append. This keeps editing and paging behavior
+consistent across TextEdit, browsers, terminals, and Electron apps.
+
 The IMK host keeps prompt templates as optional phrase candidates. Pinyin-like
 input with Rime candidates shows Rime candidates first so plain space commits
 the first normal Chinese candidate. Non-pinyin English trigger input shows the
@@ -201,7 +207,8 @@ or cancelling the session. The Rust mixed-candidate payload still includes an
 numbered candidate list.
 
 Rime query gating should admit full pinyin, incomplete pinyin prefixes such as
-`cesh`, and common initial-letter abbreviations such as `wm` and `ps`.
+`cesh`, single-letter pinyin tails such as `wom` -> `women`, and common
+initial-letter abbreviations such as `wm` and `ps`.
 English-like input also surfaces a literal English candidate in the numbered
 list while keeping plain space mapped to original text plus a space. The Swift
 host loads `settings.json` from
@@ -212,6 +219,19 @@ visibility, and usage-history enablement. The Rime bundled `page_size` should
 stay aligned with the default visible page size. Rust asks Rime for a larger
 prefetch window so the Swift host has enough candidates for at least one
 additional page.
+
+The architecture should remain layered:
+
+- IME foundation: event routing, composition lifecycle, Rime integration,
+  candidate paging, settings, installation, and release validation
+- template layer: prompt template matching, explicit selection, expansion, and
+  usage ranking
+- AI layer: BYOK provider configuration, context sensing, intent cache, and
+  AI-generated suggestions
+
+The foundation layer cannot depend on the template or AI layers. Template and
+AI candidates are optional candidate sources merged into the same ranking and
+display pipeline.
 
 Settings should be modeled as product configuration, separate from template
 content and usage history. Prompt/template visibility, memory/intent-cache
