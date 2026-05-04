@@ -7,6 +7,7 @@ pub struct RimeCandidateWire {
     pub text: String,
     pub comment: String,
     pub index: usize,
+    pub input: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -19,6 +20,10 @@ pub enum InputCandidateWire {
         text: String,
         comment: String,
         index: usize,
+        input: String,
+    },
+    English {
+        text: String,
     },
     Template {
         template_id: String,
@@ -70,6 +75,7 @@ impl RimeEngine {
             return Ok(Vec::new());
         }
 
+        let query = input.to_string();
         let input = CString::new(input).map_err(|_| "rime input contained NUL byte")?;
         let mut error = ErrorBuffer::default();
         let raw = unsafe {
@@ -89,7 +95,7 @@ impl RimeEngine {
             return Err(error.message("rime candidate query failed"));
         }
 
-        let candidates = unsafe { native_candidates_to_vec(raw) };
+        let candidates = unsafe { native_candidates_to_vec(raw, &query) };
         unsafe {
             agent_ime_rime_candidate_list_free(raw);
         }
@@ -193,7 +199,10 @@ unsafe extern "C" {
     fn agent_ime_rime_string_free(value: *mut c_char);
 }
 
-unsafe fn native_candidates_to_vec(raw: NativeRimeCandidateList) -> Vec<RimeCandidateWire> {
+unsafe fn native_candidates_to_vec(
+    raw: NativeRimeCandidateList,
+    input: &str,
+) -> Vec<RimeCandidateWire> {
     if raw.candidates.is_null() || raw.count == 0 {
         return Vec::new();
     }
@@ -205,6 +214,7 @@ unsafe fn native_candidates_to_vec(raw: NativeRimeCandidateList) -> Vec<RimeCand
                 text: string_from_nullable(candidate.text),
                 comment: string_from_nullable(candidate.comment),
                 index,
+                input: input.to_string(),
             }
         })
         .collect()

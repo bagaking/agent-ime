@@ -6,6 +6,8 @@ final class InputController: IMKInputController {
     private static let enterCharacters: Set<String> = ["\r", "\n"]
     private static let escapeCharacter = "\u{1B}"
     private static let deleteCharacter = "\u{7F}"
+    private static let forwardDeleteCharacter = "\u{F728}"
+    private static let cancelSelector = NSSelectorFromString("cancel:")
     private static let leftArrowKeyCode = 123
     private static let rightArrowKeyCode = 124
     private static let downArrowKeyCode = 125
@@ -14,7 +16,7 @@ final class InputController: IMKInputController {
     private static let numberSelectionKeyCodes = [18, 19, 20, 21, 23, 22, 26, 28, 25]
     private static let navigationKeyCodes: Set<Int> = [leftArrowKeyCode, rightArrowKeyCode, downArrowKeyCode, upArrowKeyCode]
 
-    private lazy var settings = InputSettings.loadDefault()
+    private var settings = InputSettings.loadDefault()
     private lazy var bridge = RustBridge.defaultBridge(settings: settings)
     private lazy var candidatePanel = CandidatePanel(layoutDensity: settings.candidateLayoutDensity)
 
@@ -23,6 +25,7 @@ final class InputController: IMKInputController {
     private var visibleCandidates: [InputCandidate] = []
     private var currentCandidateDisplayItems: [CandidateDisplayItem] = []
     private var selectedCandidateIndex: Int?
+    private var defaultCommitIndex: Int?
     private var candidatePageStart = 0
 
     private var hasComposition: Bool {
@@ -52,6 +55,10 @@ final class InputController: IMKInputController {
 
         if string == Self.deleteCharacter {
             return deleteBackward(to: sender)
+        }
+
+        if string == Self.forwardDeleteCharacter {
+            return hasComposition
         }
 
         if moveSelectionIfNeeded(keyCode: keyCode, modifiers: flags, sender: sender) {
@@ -94,7 +101,10 @@ final class InputController: IMKInputController {
             return commitOriginalText(to: sender)
         case #selector(NSResponder.deleteBackward(_:)):
             return deleteBackward(to: sender)
-        case #selector(NSResponder.cancelOperation(_:)):
+        case #selector(NSResponder.deleteForward(_:)):
+            return hasComposition
+        case #selector(NSResponder.cancelOperation(_:)),
+            Self.cancelSelector:
             return discardComposition(to: sender)
         case #selector(NSResponder.moveDown(_:)):
             return moveSelectionByCommand(delta: 1)
@@ -104,6 +114,13 @@ final class InputController: IMKInputController {
             return pageCandidatesByCommand(delta: 1, sender: sender)
         case #selector(NSResponder.moveLeft(_:)):
             return pageCandidatesByCommand(delta: -1, sender: sender)
+        case #selector(NSResponder.deleteToBeginningOfLine(_:)),
+            #selector(NSResponder.deleteToBeginningOfParagraph(_:)),
+            #selector(NSResponder.deleteToEndOfLine(_:)),
+            #selector(NSResponder.deleteToEndOfParagraph(_:)),
+            #selector(NSResponder.deleteWordBackward(_:)),
+            #selector(NSResponder.deleteWordForward(_:)):
+            return hasComposition
         default:
             return false
         }
@@ -171,6 +188,24 @@ final class InputController: IMKInputController {
         hideCandidatePanel()
     }
 
+    override func menu() -> NSMenu! {
+        let menu = NSMenu(title: "AgentIME")
+        let settingsItem = NSMenuItem(
+            title: "AgentIME 设置...",
+            action: #selector(showPreferences(_:)),
+            keyEquivalent: ""
+        )
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+        return menu
+    }
+
+    override func showPreferences(_ sender: Any!) {
+        InputSettingsWindowController.shared.show(settings: settings) { [weak self] newSettings in
+            self?.applySettings(newSettings)
+        }
+    }
+
     override func inputControllerWillClose() {
         if hasComposition {
             _ = commitOriginalText(to: client())
@@ -186,6 +221,17 @@ final class InputController: IMKInputController {
         }
 
         return string.rangeOfCharacter(from: .controlCharacters) == nil
+    }
+
+    private func applySettings(_ newSettings: InputSettings) {
+        settings = newSettings
+        bridge = RustBridge.defaultBridge(settings: settings)
+        candidatePanel.hide()
+        candidatePanel = CandidatePanel(layoutDensity: settings.candidateLayoutDensity)
+        if hasComposition {
+            refreshCandidates()
+            updateCandidatePanel(to: client())
+        }
     }
 
     private func moveSelectionIfNeeded(keyCode: Int, modifiers flags: Int, sender: Any!) -> Bool {
@@ -257,12 +303,14 @@ final class InputController: IMKInputController {
 
         if selectedCandidateIndex == nil {
             selectedCandidateIndex = delta > 0 ? 0 : visibleCandidates.count - 1
+            defaultCommitIndex = nil
             candidatePanel.setSelectedIndex(selectedCandidateIndex)
             return
         }
 
         let currentIndex = selectedCandidateIndex ?? 0
         selectedCandidateIndex = (currentIndex + delta + visibleCandidates.count) % visibleCandidates.count
+        defaultCommitIndex = nil
         candidatePanel.setSelectedIndex(selectedCandidateIndex)
     }
 
@@ -352,16 +400,28 @@ final class InputController: IMKInputController {
             return commitVisibleCandidate(atDisplayIndex: selectedCandidateIndex, to: sender)
         }
 
-        if let candidate = visibleCandidates.first(where: { candidate in
-            if case .rime = candidate {
-                return true
-            }
-            return false
-        }) {
+        if let candidate = defaultSpaceCandidate() {
             return commit(candidate: candidate, to: sender)
         }
 
         return commitOriginalText(to: sender, suffix: " ")
+    }
+
+    private func defaultSpaceCandidate() -> InputCandidate? {
+        guard let index = defaultSpaceCandidateIndex() else {
+            return nil
+        }
+
+        return visibleCandidates[index]
+    }
+
+    private func defaultSpaceCandidateIndex() -> Int? {
+        visibleCandidates.firstIndex { candidate in
+            if case .rime = candidate {
+                return true
+            }
+            return false
+        }
     }
 
     private func candidateSelectionIndex(for keyCode: Int) -> Int? {
@@ -381,21 +441,24 @@ final class InputController: IMKInputController {
         switch candidate {
         case .original:
             return commitOriginalText(to: sender)
-        case let .rime(_, _, index):
-            return commitRimeCandidate(index: index, to: sender)
+        case let .rime(_, _, index, input):
+            return commitRimeCandidate(input: input, index: index, to: sender)
+        case let .english(text):
+            return commitLiteralText(text, to: sender)
         case let .template(template):
             return commitTemplateCandidate(template, to: sender)
         }
     }
 
-    private func commitRimeCandidate(index: Int, to sender: Any!) -> Bool {
+    private func commitRimeCandidate(input: String, index: Int, to sender: Any!) -> Bool {
         guard let client = sender as? IMKTextInput else {
             return false
         }
 
+        let queryInput = input.isEmpty ? composition : input
         let committedText: String
         do {
-            committedText = try bridge.selectRimeCandidate(input: composition, index: index)
+            committedText = try bridge.selectRimeCandidate(input: queryInput, index: index)
         } catch {
             NSLog("AgentIME Rime candidate selection failed: \(error)")
             NSSound.beep()
@@ -403,6 +466,17 @@ final class InputController: IMKInputController {
         }
 
         client.insertText(committedText, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
+        resetSession()
+        return true
+    }
+
+    private func commitLiteralText(_ text: String, to sender: Any!) -> Bool {
+        guard let client = sender as? IMKTextInput else {
+            resetSession()
+            return false
+        }
+
+        client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
         resetSession()
         return true
     }
@@ -513,6 +587,7 @@ final class InputController: IMKInputController {
 
     private func rebuildCandidateDisplayMap() {
         visibleCandidates = pagedCandidates(from: currentCandidates)
+        defaultCommitIndex = defaultSpaceCandidateIndex()
         guard visibleCandidates.isEmpty == false else {
             currentCandidateDisplayItems = []
             return
@@ -556,18 +631,32 @@ final class InputController: IMKInputController {
     private func displayItem(for candidate: InputCandidate, at index: Int) -> CandidateDisplayItem {
         switch candidate {
         case .original:
-            return CandidateDisplayItem(number: index + 1, primary: composition, secondary: "原文")
-        case let .rime(text, comment, _):
+            return CandidateDisplayItem(
+                number: index + 1,
+                primary: composition,
+                secondary: "原文",
+                badge: nil
+            )
+        case let .rime(text, comment, _, _):
             return CandidateDisplayItem(
                 number: index + 1,
                 primary: text,
-                secondary: comment.isEmpty ? nil : comment
+                secondary: comment.isEmpty ? nil : comment,
+                badge: defaultCommitIndex == index ? "space" : nil
+            )
+        case let .english(text):
+            return CandidateDisplayItem(
+                number: index + 1,
+                primary: text,
+                secondary: "英文",
+                badge: nil
             )
         case let .template(candidate):
             return CandidateDisplayItem(
                 number: index + 1,
                 primary: candidate.title,
-                secondary: "prompt: \(candidate.trigger)"
+                secondary: "prompt: \(candidate.trigger)",
+                badge: nil
             )
         }
     }
@@ -583,6 +672,7 @@ final class InputController: IMKInputController {
             composition: composition,
             items: currentCandidateDisplayItems,
             selectedIndex: selectedCandidateIndex,
+            defaultCommitIndex: defaultCommitIndex,
             near: candidateAnchorRect(for: sender),
             onSelectionChanged: { [weak self] index in
                 self?.selectedCandidateIndex = index
@@ -694,6 +784,7 @@ final class InputController: IMKInputController {
         visibleCandidates = []
         currentCandidateDisplayItems = []
         selectedCandidateIndex = nil
+        defaultCommitIndex = nil
         candidatePageStart = 0
         hideCandidatePanel()
     }

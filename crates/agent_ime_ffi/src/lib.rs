@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::ffi::{CStr, CString};
 use std::fs::OpenOptions;
 use std::io;
@@ -12,6 +13,7 @@ use fs2::FileExt;
 mod rime;
 
 const RIME_PREFETCH_CANDIDATE_LIMIT: usize = 16;
+const RIME_PREFIX_COMPLETION_QUERY_LIMIT: usize = 24;
 
 pub struct AgentImeEngine {
     inner: Engine,
@@ -456,21 +458,18 @@ impl AgentImeEngine {
 
         if let Some(rime) = &mut self.rime {
             if looks_like_pinyin_input(input) {
-                candidates.extend(
-                    rime.candidates(input, RIME_PREFETCH_CANDIDATE_LIMIT)?
-                        .into_iter()
-                        .map(|candidate| rime::InputCandidateWire::Rime {
-                            text: candidate.text,
-                            comment: candidate.comment,
-                            index: candidate.index,
-                        }),
-                );
+                candidates.extend(rime_candidates_for_input(rime, input)?);
             }
         }
 
         candidates.push(rime::InputCandidateWire::Original {
             text: input.to_string(),
         });
+        if should_surface_english_candidate(input) {
+            candidates.push(rime::InputCandidateWire::English {
+                text: input.to_string(),
+            });
+        }
 
         candidates.extend(
             self.candidates(input)
@@ -481,12 +480,110 @@ impl AgentImeEngine {
     }
 }
 
+fn rime_candidates_for_input(
+    rime: &mut rime::RimeEngine,
+    input: &str,
+) -> Result<Vec<rime::InputCandidateWire>, String> {
+    let mut candidates = rime_wire_candidates(rime, input)?;
+    if candidates.is_empty() {
+        candidates = pinyin_prefix_completions(input)
+            .into_iter()
+            .take(RIME_PREFIX_COMPLETION_QUERY_LIMIT)
+            .map(|completion| rime_wire_candidates(rime, &completion))
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .flatten()
+            .collect();
+    }
+
+    let mut seen = HashSet::new();
+    candidates.retain(|candidate| match candidate {
+        rime::InputCandidateWire::Rime { text, comment, .. } => {
+            seen.insert((text.clone(), comment.clone()))
+        }
+        _ => true,
+    });
+    candidates.truncate(RIME_PREFETCH_CANDIDATE_LIMIT);
+    Ok(candidates)
+}
+
+fn rime_wire_candidates(
+    rime: &mut rime::RimeEngine,
+    input: &str,
+) -> Result<Vec<rime::InputCandidateWire>, String> {
+    Ok(rime
+        .candidates(input, RIME_PREFETCH_CANDIDATE_LIMIT)?
+        .into_iter()
+        .map(|candidate| rime::InputCandidateWire::Rime {
+            text: candidate.text,
+            comment: candidate.comment,
+            index: candidate.index,
+            input: candidate.input,
+        })
+        .collect())
+}
+
+fn should_surface_english_candidate(input: &str) -> bool {
+    input
+        .chars()
+        .any(|character| character.is_ascii_alphabetic())
+        && input.chars().all(|character| {
+            character.is_ascii_alphanumeric()
+                || matches!(character, '\'' | '-' | '_' | '.' | '/' | '+')
+        })
+}
+
 fn looks_like_pinyin_input(input: &str) -> bool {
     let lower = input.to_ascii_lowercase();
     lower
         .split(|character: char| !character.is_ascii_alphabetic())
         .filter(|segment| segment.len() >= 2)
-        .any(|segment| can_segment_as_pinyin(segment) || looks_like_pinyin_abbreviation(segment))
+        .any(|segment| {
+            can_segment_as_pinyin(segment)
+                || looks_like_pinyin_prefix(segment)
+                || looks_like_pinyin_abbreviation(segment)
+        })
+}
+
+fn pinyin_prefix_completions(input: &str) -> Vec<String> {
+    let lower = input.to_ascii_lowercase();
+    let completions = lower
+        .split(|character: char| !character.is_ascii_alphabetic())
+        .filter(|segment| segment.len() >= 2)
+        .flat_map(pinyin_prefix_completions_for_segment)
+        .collect::<Vec<_>>();
+    let mut seen = HashSet::new();
+    completions
+        .into_iter()
+        .filter(|completion| seen.insert(completion.clone()))
+        .collect()
+}
+
+fn pinyin_prefix_completions_for_segment(segment: &str) -> Vec<String> {
+    let mut completions = Vec::new();
+    for split in 0..segment.len() {
+        let (head, tail) = segment.split_at(split);
+        if tail.len() < 2 || !can_segment_as_pinyin(head) {
+            continue;
+        }
+
+        let mut syllables = pinyin_syllables()
+            .iter()
+            .copied()
+            .filter(|syllable| syllable.starts_with(tail) && *syllable != tail)
+            .collect::<Vec<_>>();
+        syllables.sort_by_key(|syllable| (preferred_syllable_rank(tail, syllable), syllable.len()));
+        completions.extend(
+            syllables
+                .into_iter()
+                .map(|syllable| format!("{head}{syllable}")),
+        );
+    }
+    completions
+}
+
+fn looks_like_pinyin_prefix(segment: &str) -> bool {
+    !pinyin_prefix_completions_for_segment(segment).is_empty()
 }
 
 fn can_segment_as_pinyin(segment: &str) -> bool {
@@ -501,7 +598,11 @@ fn can_segment_as_pinyin(segment: &str) -> bool {
 }
 
 fn is_pinyin_syllable(value: &str) -> bool {
-    const SYLLABLES: &[&str] = &[
+    pinyin_syllables().contains(&value)
+}
+
+fn pinyin_syllables() -> &'static [&'static str] {
+    &[
         "a", "ai", "an", "ang", "ao", "ba", "bai", "ban", "bang", "bao", "bei", "ben", "beng",
         "bi", "bian", "biao", "bie", "bin", "bing", "bo", "bu", "ca", "cai", "can", "cang", "cao",
         "ce", "cen", "ceng", "cha", "chai", "chan", "chang", "chao", "che", "chen", "cheng", "chi",
@@ -536,8 +637,27 @@ fn is_pinyin_syllable(value: &str) -> bool {
         "zhan", "zhang", "zhao", "zhe", "zhen", "zheng", "zhi", "zhong", "zhou", "zhu", "zhua",
         "zhuai", "zhuan", "zhuang", "zhui", "zhun", "zhuo", "zi", "zong", "zou", "zu", "zuan",
         "zui", "zun", "zuo",
-    ];
-    SYLLABLES.contains(&value)
+    ]
+}
+
+fn preferred_syllable_rank(prefix: &str, syllable: &str) -> usize {
+    let preferred = match prefix {
+        "sh" => &[
+            "shi", "shu", "shan", "shen", "shang", "sheng", "shuo", "shou", "shui", "sha", "she",
+        ][..],
+        "zh" => &[
+            "zhi", "zhu", "zhe", "zhan", "zhen", "zhang", "zheng", "zhou", "zhong", "zhao",
+        ][..],
+        "ch" => &[
+            "chi", "chu", "che", "chan", "chen", "chang", "cheng", "chou", "chong", "chao",
+        ][..],
+        _ => &[][..],
+    };
+
+    preferred
+        .iter()
+        .position(|candidate| *candidate == syllable)
+        .unwrap_or(usize::MAX / 2)
 }
 
 fn looks_like_pinyin_abbreviation(segment: &str) -> bool {

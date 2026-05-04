@@ -66,9 +66,9 @@ When the user types pinyin, the candidate list should mix:
 - original typed text
 - matching prompt/template candidates
 
-Abbreviated pinyin input should work for common initial-letter forms such as
-`wm` and `ps`, using the bundled Rime schema rather than a separate
-hand-rolled converter.
+Incomplete pinyin prefixes such as `cesh` and abbreviated pinyin input such as
+`wm` and `ps` should offer plausible Chinese candidates using Rime rather than
+a separate hand-rolled converter.
 
 For pinyin-like input with Rime candidates, the first Rime candidate is the
 default space commit target. For non-pinyin English trigger input, the original
@@ -125,6 +125,9 @@ It controls visible candidate count, layout density, left/right paging, prompt
 candidate visibility, and usage-history enablement. The installer bundles a
 default `settings.json` for first launch.
 
+The input method menu should expose `AgentIME 设置...` so these behavior
+settings can be changed without manually editing JSON.
+
 ## Non-Goals For First Release
 
 - voice input
@@ -158,6 +161,10 @@ The first release candidate is acceptable when:
   original text and does not accidentally expand the template
 - typing pinyin followed by plain space commits the first Rime Chinese
   candidate when Rime has candidates
+- typing an incomplete pinyin prefix such as `cesh` offers `测试` or another
+  plausible Rime Chinese candidate
+- typing an English word such as `review` includes a selectable English
+  candidate while plain space still commits `review `
 - typing `pingshen` offers normal Chinese candidates from Rime and the
   `review_zh` template candidate in the same candidate list
 - typing abbreviated pinyin such as `wm` offers normal Chinese candidates

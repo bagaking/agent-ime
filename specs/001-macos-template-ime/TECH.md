@@ -155,6 +155,7 @@ does not call Rime directly. The mixed candidate API returns tagged candidates:
 
 - `original`
 - `rime`
+- `english`
 - `template`
 
 The build links against Homebrew librime at compile time, then copies librime
@@ -171,6 +172,11 @@ the first normal Chinese candidate. Non-pinyin English trigger input shows the
 original composition first so plain space commits original text plus a space.
 Template candidates are never expanded by plain space; explicit candidate
 selection can expand template candidates.
+
+Rime candidates carry the actual Rime query input used to produce them. This
+lets the host ask Rime to commit the correct candidate even when a partial
+composition such as `cesh` is satisfied by Rime directly or by a completed
+query such as `ceshi`.
 
 The original composition is displayed as a fixed bar above numbered candidates.
 It is committed by Enter and does not occupy a candidate number. Candidate
@@ -194,8 +200,11 @@ or cancelling the session. The Rust mixed-candidate payload still includes an
 `original` tag for compatibility, but the Swift host filters it out of the
 numbered candidate list.
 
-Rime query gating should admit both full pinyin and common initial-letter
-abbreviations such as `wm` and `ps`. The Swift host loads `settings.json` from
+Rime query gating should admit full pinyin, incomplete pinyin prefixes such as
+`cesh`, and common initial-letter abbreviations such as `wm` and `ps`.
+English-like input also surfaces a literal English candidate in the numbered
+list while keeping plain space mapped to original text plus a space. The Swift
+host loads `settings.json` from
 `~/Library/Application Support/AgentIME/settings.json`, falling back to the
 bundled default. The current settings model controls visible page size, compact
 versus comfortable layout density, left/right paging, prompt candidate
@@ -208,6 +217,11 @@ Settings should be modeled as product configuration, separate from template
 content and usage history. Prompt/template visibility, memory/intent-cache
 enablement, retention, and context sensing should be explicit settings because
 they affect trust and privacy.
+
+The first settings UI is an InputMethodKit menu item that opens a small native
+window for candidate count, layout density, left/right paging, prompt candidate
+visibility, and usage-history enablement. It writes the same user settings file
+used by the headless configuration path.
 
 Release packaging must account for macOS signing and notarization for distribution outside local development.
 

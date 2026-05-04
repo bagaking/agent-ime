@@ -55,12 +55,13 @@ swiftc \
   "$ROOT/macos/AgentIME/Sources/AppDelegate.swift" \
   "$ROOT/macos/AgentIME/Sources/CandidatePanel.swift" \
   "$ROOT/macos/AgentIME/Sources/InputSettings.swift" \
+  "$ROOT/macos/AgentIME/Sources/InputSettingsWindowController.swift" \
   "$ROOT/macos/AgentIME/Sources/InputController.swift" \
   "$ROOT/macos/AgentIME/Sources/RustBridge.swift" \
   "$FFI_LIB" \
   -L "$RIME_LIB_DIR" \
   -Xlinker -rpath \
-  -Xlinker "$RIME_LIB_DIR" \
+  -Xlinker "@executable_path/../Frameworks" \
   -lrime \
   -lc++ \
   -o "$MACOS_DIR/AgentIME"

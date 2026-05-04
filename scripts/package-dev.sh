@@ -140,7 +140,7 @@ if [[ -x "$LSREGISTER" ]]; then
   "$LSREGISTER" -f "$APP" >/dev/null 2>&1 || true
 fi
 
-killall TextInputMenuAgent TextInputSwitcher imklaunchagent cfprefsd >/dev/null 2>&1 || true
+killall AgentIME TextInputMenuAgent TextInputSwitcher imklaunchagent cfprefsd >/dev/null 2>&1 || true
 EOF
 
 chmod 755 "$PKG_SCRIPTS/postinstall"

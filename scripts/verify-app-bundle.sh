@@ -112,6 +112,13 @@ if otool -L "$APP/Contents/MacOS/$BUNDLE_EXECUTABLE" "$APP/Contents/Frameworks"/
   exit 1
 fi
 
+if ! otool -l "$APP/Contents/MacOS/$BUNDLE_EXECUTABLE" |
+  awk '/LC_RPATH/{getline; getline; print}' |
+  grep -F '@executable_path/../Frameworks' >/dev/null; then
+  echo "App executable is missing bundle-local LC_RPATH: @executable_path/../Frameworks" >&2
+  exit 1
+fi
+
 if [[ ! -s "$APP/Contents/Resources/$BUNDLE_ICON_FILE" ]]; then
   echo "App bundle is missing CFBundleIconFile resource: Contents/Resources/$BUNDLE_ICON_FILE" >&2
   exit 1

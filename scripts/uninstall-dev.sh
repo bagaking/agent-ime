@@ -118,6 +118,7 @@ fi
 print_after_steps
 
 if pgrep -x AgentIME >/dev/null 2>&1; then
+  killall AgentIME TextInputMenuAgent TextInputSwitcher imklaunchagent cfprefsd >/dev/null 2>&1 || true
   echo
-  echo "AgentIME is currently running. Log out and back in if macOS does not unload it."
+  echo "Stopped AgentIME and refreshed Text Input services."
 fi

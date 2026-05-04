@@ -159,6 +159,8 @@ test -s "$APP/Contents/Frameworks/librime.1.dylib"
 test "$MODE_SOURCE_ID" = "$VISIBLE_MODE"
 test "$MODE_VISIBLE" = "true"
 
+killall AgentIME TextInputMenuAgent TextInputSwitcher imklaunchagent cfprefsd >/dev/null 2>&1 || true
+
 if [[ -n "$CONSOLE_USER" && "$CONSOLE_USER" != "root" && "$CONSOLE_USER" != "loginwindow" ]]; then
   USER_HOME="$(/usr/bin/dscl . -read "/Users/$CONSOLE_USER" NFSHomeDirectory 2>/dev/null | /usr/bin/awk '{print $2}')"
   USER_APP="$USER_HOME/Library/Input Methods/AgentIME.app"

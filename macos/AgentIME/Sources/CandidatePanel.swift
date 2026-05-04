@@ -4,6 +4,7 @@ struct CandidateDisplayItem {
     let number: Int
     let primary: String
     let secondary: String?
+    let badge: String?
 
     var displayText: String {
         if let secondary, secondary.isEmpty == false {
@@ -42,6 +43,7 @@ final class CandidatePanel {
         composition: String,
         items: [CandidateDisplayItem],
         selectedIndex: Int?,
+        defaultCommitIndex: Int?,
         near anchorRect: NSRect,
         onSelectionChanged: @escaping (Int) -> Void,
         onCommit: @escaping (Int) -> Void
@@ -56,6 +58,7 @@ final class CandidatePanel {
             items: items,
             layoutDensity: layoutDensity,
             selectedIndex: selectedIndex,
+            defaultCommitIndex: defaultCommitIndex,
             onSelectionChanged: onSelectionChanged,
             onCommit: onCommit
         )
@@ -182,6 +185,7 @@ private final class CandidatePanelView: NSView {
     private var items: [CandidateDisplayItem] = []
     private var onSelectionChanged: ((Int) -> Void)?
     private var onCommit: ((Int) -> Void)?
+    private var defaultCommitIndex: Int?
 
     var selectedIndex: Int? {
         didSet {
@@ -202,6 +206,7 @@ private final class CandidatePanelView: NSView {
         items: [CandidateDisplayItem],
         layoutDensity: CandidateLayoutDensity,
         selectedIndex: Int?,
+        defaultCommitIndex: Int?,
         onSelectionChanged: @escaping (Int) -> Void,
         onCommit: @escaping (Int) -> Void
     ) {
@@ -209,6 +214,7 @@ private final class CandidatePanelView: NSView {
         self.items = items
         self.metrics = Metrics.forDensity(layoutDensity)
         self.selectedIndex = selectedIndex
+        self.defaultCommitIndex = defaultCommitIndex
         self.onSelectionChanged = onSelectionChanged
         self.onCommit = onCommit
         needsDisplay = true
@@ -226,11 +232,15 @@ private final class CandidatePanelView: NSView {
             let secondaryWidth = item.secondary.map {
                 min(textWidth($0, attributes: secondaryAttributes), metrics.secondaryMaxWidth)
             } ?? 0
+            let badgeWidth = item.badge.map {
+                textWidth($0, attributes: secondaryAttributes) + 12
+            } ?? 0
             let rowWidth = metrics.horizontalPadding * 2
                 + metrics.indexWidth
                 + metrics.secondaryGap
                 + primaryWidth
                 + secondaryWidth
+                + badgeWidth
             return max(width, rowWidth)
         }
         let clampedWidth = min(max(widest, metrics.minWidth), metrics.maxWidth)
@@ -298,13 +308,14 @@ private final class CandidatePanelView: NSView {
 
     private func drawRow(at index: Int) {
         let item = items[index]
+        let effectiveSelected = selectedIndex ?? defaultCommitIndex
         let rowRect = NSRect(
             x: 0,
             y: metrics.verticalPadding + metrics.compositionHeight + CGFloat(index) * metrics.rowHeight,
             width: bounds.width,
             height: metrics.rowHeight
         )
-        let selected = selectedIndex == index
+        let selected = effectiveSelected == index
 
         if selected {
             NSColor.selectedContentBackgroundColor.setFill()
@@ -333,11 +344,23 @@ private final class CandidatePanelView: NSView {
         )
         drawText("\(item.number).", in: indexRect, attributes: indexAttributes)
 
+        let badgeWidth = item.badge.map {
+            textWidth($0, attributes: secondaryAttributes) + 12
+        } ?? 0
+        let badgeRect = NSRect(
+            x: bounds.width - metrics.horizontalPadding - badgeWidth,
+            y: rowRect.minY + metrics.secondaryTextYOffset - 1,
+            width: badgeWidth,
+            height: metrics.rowTextHeight
+        )
+        let secondaryTrailingX = item.badge == nil
+            ? bounds.width - metrics.horizontalPadding
+            : badgeRect.minX - metrics.secondaryGap
         let secondaryWidth = item.secondary.map {
             min(textWidth($0, attributes: secondaryAttributes), metrics.secondaryMaxWidth)
         } ?? 0
         let secondaryRect = NSRect(
-            x: bounds.width - metrics.horizontalPadding - secondaryWidth,
+            x: secondaryTrailingX - secondaryWidth,
             y: rowRect.minY + metrics.secondaryTextYOffset,
             width: secondaryWidth,
             height: metrics.rowTextHeight
@@ -356,6 +379,29 @@ private final class CandidatePanelView: NSView {
         if let secondary = item.secondary {
             drawText(secondary, in: secondaryRect, attributes: secondaryAttributes)
         }
+        if let badge = item.badge {
+            drawBadge(badge, in: badgeRect, selected: selected, attributes: secondaryAttributes)
+        }
+    }
+
+    private func drawBadge(
+        _ text: String,
+        in rect: NSRect,
+        selected: Bool,
+        attributes: [NSAttributedString.Key: Any]
+    ) {
+        let path = NSBezierPath(
+            roundedRect: rect.insetBy(dx: 0, dy: 1),
+            xRadius: 4,
+            yRadius: 4
+        )
+        if selected {
+            NSColor.selectedMenuItemTextColor.withAlphaComponent(0.18).setFill()
+        } else {
+            NSColor.controlAccentColor.withAlphaComponent(0.14).setFill()
+        }
+        path.fill()
+        drawText(text, in: rect.insetBy(dx: 6, dy: 1), attributes: attributes)
     }
 
     private func drawCompositionBar() {

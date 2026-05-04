@@ -66,7 +66,7 @@ refresh_text_input_services() {
     "$lsregister" -f "$app" >/dev/null 2>&1 || true
   fi
 
-  killall TextInputMenuAgent TextInputSwitcher imklaunchagent >/dev/null 2>&1 || true
+  killall AgentIME TextInputMenuAgent TextInputSwitcher imklaunchagent cfprefsd >/dev/null 2>&1 || true
 }
 
 print_verification_steps() {
@@ -79,8 +79,8 @@ Verification:
   swift "$ROOT/scripts/check-input-source.swift" --register "$DEST"
 
 Then confirm AgentIME in System Settings > Keyboard > Input Sources.
-If macOS keeps the previous input source cache alive, quit and reopen System
-Settings or log out and back in before testing the new build.
+The installer stops AgentIME and refreshes Text Input services before testing
+the new build.
 EOF
 }
 
@@ -108,8 +108,7 @@ if [[ "$DRY_RUN" == "1" ]]; then
   echo "  swift \"$ROOT/scripts/check-input-source.swift\" --register \"$DEST\""
   echo
   echo "Then confirm AgentIME in System Settings > Keyboard > Input Sources."
-  echo "If macOS keeps the previous input source cache alive, quit and reopen System"
-  echo "Settings or log out and back in before testing the new build."
+  echo "The installer stops AgentIME and refreshes Text Input services before testing the new build."
   exit 0
 fi
 
@@ -172,5 +171,5 @@ print_verification_steps "$TMP_EXECUTABLE_NAME"
 
 if pgrep -x AgentIME >/dev/null 2>&1; then
   echo
-  echo "AgentIME is currently running. Log out and back in if macOS does not load the new build."
+  echo "AgentIME restarted after install. If behavior still looks old, switch away from AgentIME and back once."
 fi

@@ -47,6 +47,12 @@ Required before release:
 - type `pingshen`
 - verify normal Chinese candidates from Rime appear before original text and the
   prompt candidate
+- type `cesh`
+- verify `测试` or another plausible Chinese Rime candidate appears before the
+  user completes `ceshi`
+- type `review`
+- verify a selectable English candidate appears, and verify plain space still
+  commits `review ` instead of expanding the prompt
 - type abbreviated pinyin such as `wm`
 - verify normal Chinese candidates from Rime appear
 - verify original text does not consume a candidate number
@@ -66,7 +72,10 @@ Required before release:
 - verify candidate window appears near the active text insertion point, not at
   screen center
 - verify normal Chinese candidate rows do not show a redundant `[拼音]` tag
-- press plain space and verify one normal Chinese candidate is committed
+- press plain space with Rime candidates visible and verify the highlighted
+  `space` candidate is committed
+- press Esc while composing and verify the composition is cancelled without
+  changing the underlying app selection or text
 - type `pingshen` again, select one normal Chinese candidate, and verify Chinese
   text is committed
 - type `pingshen`, press delete several times, and verify the marked text and

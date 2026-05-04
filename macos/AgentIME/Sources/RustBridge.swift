@@ -20,7 +20,8 @@ struct TemplateCandidate: Decodable {
 
 enum InputCandidate: Decodable {
     case original(text: String)
-    case rime(text: String, comment: String, index: Int)
+    case rime(text: String, comment: String, index: Int, input: String)
+    case english(text: String)
     case template(TemplateCandidate)
 
     private enum CodingKeys: String, CodingKey {
@@ -28,6 +29,7 @@ enum InputCandidate: Decodable {
         case text
         case comment
         case index
+        case input
         case templateId = "template_id"
         case title
         case trigger
@@ -47,8 +49,11 @@ enum InputCandidate: Decodable {
             self = .rime(
                 text: try container.decode(String.self, forKey: .text),
                 comment: try container.decodeIfPresent(String.self, forKey: .comment) ?? "",
-                index: try container.decode(Int.self, forKey: .index)
+                index: try container.decode(Int.self, forKey: .index),
+                input: try container.decodeIfPresent(String.self, forKey: .input) ?? ""
             )
+        case "english":
+            self = .english(text: try container.decode(String.self, forKey: .text))
         case "template":
             self = .template(TemplateCandidate(
                 templateId: try container.decode(String.self, forKey: .templateId),

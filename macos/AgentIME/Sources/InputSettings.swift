@@ -1,11 +1,11 @@
 import Foundation
 
-enum CandidateLayoutDensity: String, Decodable {
+enum CandidateLayoutDensity: String, Codable {
     case compact
     case comfortable
 }
 
-struct InputSettings {
+struct InputSettings: Codable {
     private static let maximumNumberedCandidateLimit = 9
 
     let visibleCandidateLimit: Int
@@ -70,6 +70,21 @@ struct InputSettings {
             .appendingPathComponent("settings.json")
     }
 
+    func saveUserSettings() throws {
+        guard let userSettingsURL = Self.userSettingsURL else {
+            return
+        }
+
+        try FileManager.default.createDirectory(
+            at: userSettingsURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(InputSettingsPayload(settings: self))
+        try data.write(to: userSettingsURL, options: .atomic)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case visibleCandidateLimit = "visible_candidate_limit"
         case candidateLayoutDensity = "candidate_layout_density"
@@ -79,12 +94,34 @@ struct InputSettings {
     }
 }
 
-private struct InputSettingsPayload: Decodable {
+private struct InputSettingsPayload: Codable {
     let visibleCandidateLimit: Int?
     let candidateLayoutDensity: String?
     let leftRightPagingEnabled: Bool?
     let promptCandidatesEnabled: Bool?
     let usageHistoryEnabled: Bool?
+
+    init(
+        visibleCandidateLimit: Int? = nil,
+        candidateLayoutDensity: String? = nil,
+        leftRightPagingEnabled: Bool? = nil,
+        promptCandidatesEnabled: Bool? = nil,
+        usageHistoryEnabled: Bool? = nil
+    ) {
+        self.visibleCandidateLimit = visibleCandidateLimit
+        self.candidateLayoutDensity = candidateLayoutDensity
+        self.leftRightPagingEnabled = leftRightPagingEnabled
+        self.promptCandidatesEnabled = promptCandidatesEnabled
+        self.usageHistoryEnabled = usageHistoryEnabled
+    }
+
+    init(settings: InputSettings) {
+        self.visibleCandidateLimit = settings.visibleCandidateLimit
+        self.candidateLayoutDensity = settings.candidateLayoutDensity.rawValue
+        self.leftRightPagingEnabled = settings.leftRightPagingEnabled
+        self.promptCandidatesEnabled = settings.promptCandidatesEnabled
+        self.usageHistoryEnabled = settings.usageHistoryEnabled
+    }
 
     func settings(loggingPrefix: String) -> InputSettings {
         InputSettings(
