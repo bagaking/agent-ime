@@ -49,6 +49,25 @@ The build also renders `macos/AgentIME/Assets/AgentIME.svg` and
 `macos/AgentIME/Assets/AgentIMEMenu.svg` into macOS icon resources. It requires
 `rsvg-convert`, `iconutil`, `tiffutil`, and `sips` on `PATH`.
 
+The build links against Homebrew `librime` at compile time:
+
+```bash
+brew install librime
+```
+
+`build-macos-host.sh` then bundles `librime` and its Homebrew dylib closure into
+`AgentIME.app/Contents/Frameworks` and rewrites install names to `@rpath/...`.
+It also bundles OpenCC data under `AgentIME.app/Contents/Resources/opencc`.
+`verify-app-bundle.sh` fails if the final app still references Homebrew dylib
+paths.
+
+Rime schema data is bundled under `macos/AgentIME/Resources/rime`. Generated
+Rime build and user data are written to:
+
+```text
+~/Library/Application Support/AgentIME/Rime/
+```
+
 Local development builds may be unsigned while IME behavior is still under active
 development. macOS may still require the user to approve the input method in
 System Settings before it can be selected.
@@ -111,7 +130,7 @@ Restore the newest backup created by `install-dev.sh`:
 Backups are stored under:
 
 ```text
-~/Library/Input Methods/.AgentIME.backups/
+~/Library/Application Support/AgentIME/Input Method Backups/
 ```
 
 After uninstalling, remove AgentIME from System Settings > Keyboard > Input
@@ -132,10 +151,10 @@ To inspect an existing app artifact without rebuilding:
 ./scripts/package-release.sh --dry-run --skip-build
 ```
 
-The dry-run verifies the app bundle exists, reads the bundle id and version from
-`Info.plist`, prints the signed packaging commands, and reports whether signing
-and notarization environment variables are present. It does not create a release
-installer.
+The dry-run verifies the app bundle exists, verifies the bundled Rime/OpenCC
+runtime surface, reads the bundle id and version from `Info.plist`, prints the
+signed packaging commands, and reports whether signing and notarization
+environment variables are present. It does not create a release installer.
 
 ## Unsigned System-Level Development Package
 
@@ -174,7 +193,8 @@ When credentials are present, it:
 2. verifies the app matches the declared release architecture
 3. signs and verifies the app
 4. prepares a clean package root
-5. writes package scripts for preinstall backup and postinstall validation
+5. writes package scripts for preinstall backup, user-level duplicate cleanup,
+   and postinstall validation
 6. builds a component package
 7. signs the installer package
 8. submits notarization and waits
@@ -232,6 +252,7 @@ Before a stable release package:
 - template config is loaded from Application Support
 - candidate selection is validated in at least TextEdit and one non-Apple app
 - the app bundle is signed with Developer ID Application
+- Rime/OpenCC runtime files are bundled and do not reference Homebrew paths
 - the installer package is signed with Developer ID Installer
 - the installer package is notarized and stapled
 - install, upgrade, uninstall, and rollback are tested on a clean macOS user

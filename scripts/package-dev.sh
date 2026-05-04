@@ -102,6 +102,9 @@ MODE_VISIBLE="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInpu
 plutil -lint "$INFO_PLIST" >/dev/null
 test -x "$APP/Contents/MacOS/$EXECUTABLE_NAME"
 test -s "$APP/Contents/Resources/templates.json"
+test -s "$APP/Contents/Resources/rime/luna_pinyin_simp.schema.yaml"
+test -s "$APP/Contents/Resources/opencc/t2s.json"
+test -s "$APP/Contents/Frameworks/librime.1.dylib"
 test "$MODE_SOURCE_ID" = "$VISIBLE_MODE"
 test "$MODE_VISIBLE" = "true"
 

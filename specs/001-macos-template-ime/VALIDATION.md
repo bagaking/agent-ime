@@ -35,14 +35,19 @@ Required before release:
 - verify AgentIME is present in the current user's enabled input source list
 - select AgentIME from the input menu
 - type `revie` in TextEdit
-- verify original text appears as candidate `1` and `review` appears as a
-  later template candidate
+- verify original text appears before the `review` template candidate
 - press plain space and verify TextEdit receives `revie `, not the expanded
   review prompt
 - type `revie` again, explicitly select the review template candidate, and
   verify expanded prompt text appears in TextEdit
 - type `评审`, `pingshen`, or `ps`
 - verify the Chinese review template candidate appears
+- type `pingshen`
+- verify normal Chinese candidates from Rime appear before original text and the
+  prompt candidate
+- press plain space and verify one normal Chinese candidate is committed
+- type `pingshen` again, select one normal Chinese candidate, and verify Chinese
+  text is committed
 - commit candidate
 - verify expanded prompt text appears in TextEdit
 - commit one Chinese candidate twice and verify `usage.json` contains only

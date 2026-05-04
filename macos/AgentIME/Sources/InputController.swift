@@ -26,11 +26,11 @@ final class InputController: IMKInputController {
     }()
 
     private var composition = ""
-    private var currentCandidates: [TemplateCandidate] = []
+    private var currentCandidates: [InputCandidate] = []
     private var currentCandidateDisplayTexts: [String] = []
     private var originalCandidateDisplayText: String?
     private var selectedCandidateKey: String?
-    private var candidateByDisplayText: [String: TemplateCandidate] = [:]
+    private var candidateByDisplayText: [String: InputCandidate] = [:]
 
     private var hasComposition: Bool {
         !composition.isEmpty
@@ -247,8 +247,16 @@ final class InputController: IMKInputController {
         }
 
         if let selectedCandidateKey,
-           selectedCandidateKey != originalCandidateDisplayText,
-           let candidate = candidateByDisplayText[selectedCandidateKey] {
+           selectedCandidateKey != originalCandidateDisplayText {
+            return commitDisplayCandidate(displayText: selectedCandidateKey, to: sender)
+        }
+
+        if let candidate = currentCandidates.first(where: { candidate in
+            if case .rime = candidate {
+                return true
+            }
+            return false
+        }) {
             return commit(candidate: candidate, to: sender)
         }
 
@@ -268,7 +276,37 @@ final class InputController: IMKInputController {
         return index
     }
 
-    private func commit(candidate: TemplateCandidate, to sender: Any!) -> Bool {
+    private func commit(candidate: InputCandidate, to sender: Any!) -> Bool {
+        switch candidate {
+        case .original:
+            return commitOriginalText(to: sender)
+        case let .rime(_, _, index):
+            return commitRimeCandidate(index: index, to: sender)
+        case let .template(template):
+            return commitTemplateCandidate(template, to: sender)
+        }
+    }
+
+    private func commitRimeCandidate(index: Int, to sender: Any!) -> Bool {
+        guard let client = sender as? IMKTextInput else {
+            return false
+        }
+
+        let committedText: String
+        do {
+            committedText = try bridge.selectRimeCandidate(input: composition, index: index)
+        } catch {
+            NSLog("AgentIME Rime candidate selection failed: \(error)")
+            NSSound.beep()
+            return commitOriginalText(to: sender)
+        }
+
+        client.insertText(committedText, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
+        resetSession()
+        return true
+    }
+
+    private func commitTemplateCandidate(_ candidate: TemplateCandidate, to sender: Any!) -> Bool {
         guard let client = sender as? IMKTextInput else {
             return false
         }
@@ -359,9 +397,9 @@ final class InputController: IMKInputController {
         }
     }
 
-    private func queryCandidates() -> [TemplateCandidate] {
+    private func queryCandidates() -> [InputCandidate] {
         do {
-            return try bridge.candidates(for: composition)
+            return try bridge.inputCandidates(for: composition)
         } catch {
             NSLog("AgentIME candidate query failed: \(error)")
             return []
@@ -377,27 +415,38 @@ final class InputController: IMKInputController {
             return
         }
 
-        let originalDisplayText = displayTextForOriginal()
-        originalCandidateDisplayText = originalDisplayText
-
-        let templateDisplayTexts = currentCandidates
+        currentCandidateDisplayTexts = currentCandidates
             .enumerated()
             .map { index, candidate in
-                displayText(for: candidate, at: index + 1)
+                displayText(for: candidate, at: index)
+            }
+        originalCandidateDisplayText = currentCandidates
+            .enumerated()
+            .first { _, candidate in
+                if case .original = candidate {
+                    return true
+                }
+                return false
+            }
+            .map { index, _ in
+                currentCandidateDisplayTexts[index]
             }
 
-        currentCandidateDisplayTexts = [originalDisplayText] + templateDisplayTexts
         candidateByDisplayText = Dictionary(
-            uniqueKeysWithValues: zip(templateDisplayTexts, currentCandidates)
+            uniqueKeysWithValues: zip(currentCandidateDisplayTexts, currentCandidates)
         )
     }
 
-    private func displayTextForOriginal() -> String {
-        "1. \(composition)  [original]"
-    }
-
-    private func displayText(for candidate: TemplateCandidate, at index: Int) -> String {
-        "\(index + 1). \(candidate.title)  [\(candidate.trigger)]  <\(candidate.templateId)>"
+    private func displayText(for candidate: InputCandidate, at index: Int) -> String {
+        switch candidate {
+        case .original:
+            return "\(index + 1). \(composition)  [原文]"
+        case let .rime(text, comment, _):
+            let suffix = comment.isEmpty ? "[拼音]" : "[\(comment)]"
+            return "\(index + 1). \(text)  \(suffix)"
+        case let .template(candidate):
+            return "\(index + 1). \(candidate.title)  [prompt: \(candidate.trigger)]  <\(candidate.templateId)>"
+        }
     }
 
     private func updateCandidatePanel() {

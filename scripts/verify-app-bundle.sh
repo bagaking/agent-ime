@@ -61,6 +61,37 @@ if [[ ! -s "$APP/Contents/Resources/templates.json" ]]; then
   exit 1
 fi
 
+if [[ ! -s "$APP/Contents/Resources/rime/default.yaml" ]]; then
+  echo "App bundle is missing bundled Rime default config: Contents/Resources/rime/default.yaml" >&2
+  exit 1
+fi
+
+if [[ ! -s "$APP/Contents/Resources/rime/luna_pinyin_simp.schema.yaml" ]]; then
+  echo "App bundle is missing bundled Rime pinyin schema: Contents/Resources/rime/luna_pinyin_simp.schema.yaml" >&2
+  exit 1
+fi
+
+if [[ ! -s "$APP/Contents/Resources/rime/luna_pinyin.dict.yaml" ]]; then
+  echo "App bundle is missing bundled Rime pinyin dictionary: Contents/Resources/rime/luna_pinyin.dict.yaml" >&2
+  exit 1
+fi
+
+if [[ ! -s "$APP/Contents/Frameworks/librime.1.dylib" ]]; then
+  echo "App bundle is missing bundled Rime runtime: Contents/Frameworks/librime.1.dylib" >&2
+  exit 1
+fi
+
+if [[ ! -s "$APP/Contents/Resources/opencc/t2s.json" ]]; then
+  echo "App bundle is missing bundled OpenCC data: Contents/Resources/opencc/t2s.json" >&2
+  exit 1
+fi
+
+if otool -L "$APP/Contents/MacOS/$BUNDLE_EXECUTABLE" "$APP/Contents/Frameworks"/*.dylib 2>/dev/null | grep -E '/opt/homebrew|/usr/local/(opt|Cellar)' >/dev/null; then
+  echo "App bundle contains Homebrew dylib references:" >&2
+  otool -L "$APP/Contents/MacOS/$BUNDLE_EXECUTABLE" "$APP/Contents/Frameworks"/*.dylib 2>/dev/null | grep -E '/opt/homebrew|/usr/local/(opt|Cellar)' >&2
+  exit 1
+fi
+
 if [[ ! -s "$APP/Contents/Resources/$BUNDLE_ICON_FILE" ]]; then
   echo "App bundle is missing CFBundleIconFile resource: Contents/Resources/$BUNDLE_ICON_FILE" >&2
   exit 1

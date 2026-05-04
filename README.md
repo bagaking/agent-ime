@@ -5,7 +5,7 @@
 The first product target is a full macOS IME:
 
 - users type triggers such as `review`, `revie`, `评审`, or `pingshen`
-- the IME offers configured template candidates
+- the IME offers normal Rime Chinese candidates and configured template candidates
 - committing a candidate expands it into a composed prompt or instruction
 - templates are available across applications through the system input method
 
@@ -16,6 +16,7 @@ Voice input is intentionally deferred.
 The project uses a Rust core plus a native macOS host:
 
 - Rust owns template storage, trigger matching, candidate generation, and expansion.
+- librime owns normal Chinese conversion for the first pinyin path.
 - Swift owns InputMethodKit integration and macOS app lifecycle.
 - Release packaging is tracked as a first-class target, not an afterthought.
 
@@ -56,6 +57,14 @@ matching Rust target.
 
 The macOS host build renders app and input-menu icons from SVG sources, so
 `rsvg-convert`, `iconutil`, and `tiffutil` must be available.
+It links against Homebrew `librime` at build time:
+
+```bash
+brew install librime
+```
+
+The build copies librime and its runtime dylib closure into the app bundle, so
+the installed input method does not depend on `/opt/homebrew` at launch time.
 
 Local development install:
 
@@ -72,6 +81,9 @@ User templates are loaded from:
 
 If that file does not exist, the app falls back to the bundled example templates.
 Chinese triggers and pinyin aliases are supported by the same template config.
+Normal pinyin-to-Chinese candidates are provided by bundled Rime schema data
+under `macos/AgentIME/Resources/rime`; OpenCC runtime data is bundled into the
+built app.
 Committed template ids are recorded in `usage.json` to lightly boost repeated
 intent choices without storing typed text or application content.
 Release details are in [docs/release.md](docs/release.md).

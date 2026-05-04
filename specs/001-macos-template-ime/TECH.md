@@ -14,6 +14,7 @@ macOS InputMethodKit host (Swift)
       -> matcher
       -> candidate ranker
       -> expansion engine
+      -> Rime adapter for normal Chinese candidates
 ```
 
 ## Why This Shape
@@ -27,7 +28,7 @@ Planned Rust workspace:
 ```text
 crates/
   agent_ime_core/      # pure Rust engine
-  agent_ime_ffi/       # C ABI wrapper for Swift
+  agent_ime_ffi/       # C ABI wrapper for Swift and Rime bridge
 ```
 
 Planned macOS host:
@@ -114,7 +115,8 @@ The Swift host should call a small C ABI:
 
 - create engine
 - load templates from config path
-- query candidates for composition text
+- query mixed candidates for composition text
+- select Rime candidates
 - expand selected candidate
 - free returned strings
 
@@ -132,20 +134,43 @@ Recommended runtime location:
 
 The first release can load bundled defaults if user config does not exist.
 
+## Rime Integration
+
+AgentIME uses librime for normal Chinese conversion. The bundled Rime data is
+stored under:
+
+```text
+macos/AgentIME/Resources/rime/
+```
+
+The first schema is `luna_pinyin_simp`. Rime user data and generated build files
+live under:
+
+```text
+~/Library/Application Support/AgentIME/Rime/
+```
+
+The Rust FFI crate owns the Rime lifecycle through a small native shim. Swift
+does not call Rime directly. The mixed candidate API returns tagged candidates:
+
+- `original`
+- `rime`
+- `template`
+
+The build links against Homebrew librime at compile time, then copies librime
+and its dylib closure into `Contents/Frameworks` and rewrites install names to
+`@rpath/...`. OpenCC data is bundled under `Contents/Resources/opencc`.
+
 ## macOS IME Notes
 
 InputMethodKit provides the system integration surface for custom macOS input methods. The host must expose the expected bundle metadata and input controller classes.
 
-The first IMK host is a template-candidate input method, not a full text
-conversion engine. It must keep the original composition as the first candidate
-and treat prompt templates as optional phrase candidates. Plain space commits
-the original composition plus a space; template expansion requires an explicit
-candidate selection or a selected template candidate followed by commit.
-
-This keeps ordinary text entry usable while the Rust engine focuses on
-template matching, ranking, expansion, and usage caching. Full Chinese/pinyin
-conversion should be handled by a dedicated engine integration, such as Rime,
-instead of being hand-rolled inside the template matcher.
+The IMK host keeps prompt templates as optional phrase candidates. Pinyin-like
+input with Rime candidates shows Rime candidates first so plain space commits
+the first normal Chinese candidate. Non-pinyin English trigger input shows the
+original composition first so plain space commits original text plus a space.
+Template candidates are never expanded by plain space; explicit candidate
+selection can expand template candidates.
 
 Release packaging must account for macOS signing and notarization for distribution outside local development.
 

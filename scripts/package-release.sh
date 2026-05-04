@@ -137,12 +137,29 @@ EXECUTABLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$INFO
 VISIBLE_MODE="$(/usr/libexec/PlistBuddy -c 'Print :ComponentInputModeDict:tsVisibleInputModeOrderedArrayKey:0' "$INFO_PLIST")"
 MODE_SOURCE_ID="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInputModeListKey:$VISIBLE_MODE:TISInputSourceID" "$INFO_PLIST")"
 MODE_VISIBLE="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInputModeListKey:$VISIBLE_MODE:tsInputModeIsVisibleKey" "$INFO_PLIST")"
+CONSOLE_USER="$(/usr/bin/stat -f '%Su' /dev/console 2>/dev/null || true)"
+TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 
 plutil -lint "$INFO_PLIST" >/dev/null
 test -x "$APP/Contents/MacOS/$EXECUTABLE_NAME"
 test -s "$APP/Contents/Resources/templates.json"
+test -s "$APP/Contents/Resources/rime/luna_pinyin_simp.schema.yaml"
+test -s "$APP/Contents/Resources/opencc/t2s.json"
+test -s "$APP/Contents/Frameworks/librime.1.dylib"
 test "$MODE_SOURCE_ID" = "$VISIBLE_MODE"
 test "$MODE_VISIBLE" = "true"
+
+if [[ -n "$CONSOLE_USER" && "$CONSOLE_USER" != "root" && "$CONSOLE_USER" != "loginwindow" ]]; then
+  USER_HOME="$(/usr/bin/dscl . -read "/Users/$CONSOLE_USER" NFSHomeDirectory 2>/dev/null | /usr/bin/awk '{print $2}')"
+  USER_APP="$USER_HOME/Library/Input Methods/AgentIME.app"
+  if [[ -n "$USER_HOME" && -e "$USER_APP" ]]; then
+    BACKUP_DIR="$USER_HOME/Library/Application Support/AgentIME/Input Method Backups"
+    mkdir -p "$BACKUP_DIR"
+    /usr/bin/ditto "$USER_APP" "$BACKUP_DIR/AgentIME.$TIMESTAMP.app"
+    rm -rf "$USER_APP"
+    /usr/sbin/chown -R "$CONSOLE_USER:staff" "$BACKUP_DIR" || true
+  fi
+fi
 EOF
 
   chmod 755 "$PKG_SCRIPTS/preinstall" "$PKG_SCRIPTS/postinstall"
@@ -185,7 +202,7 @@ if [[ "$DRY_RUN" == "1" ]]; then
   echo "Signed release packaging plan:"
   echo "  1. codesign --force --options runtime --timestamp --sign \"\$DEVELOPER_ID_APPLICATION\" \"$APP\""
   echo "  2. copy signed app to \"$PKG_ROOT/Library/Input Methods/AgentIME.app\""
-  echo "  3. write pkg scripts to \"$PKG_SCRIPTS\" for preinstall backup and postinstall validation"
+  echo "  3. write pkg scripts to \"$PKG_SCRIPTS\" for preinstall backup, user-level duplicate cleanup, and postinstall validation"
   echo "  4. pkgbuild --root \"$PKG_ROOT\" --scripts \"$PKG_SCRIPTS\" --install-location \"/\" --identifier \"$BUNDLE_ID.pkg.component\" --version \"$BUNDLE_VERSION\" \"$COMPONENT_PKG\""
   echo "  5. productbuild --package \"$COMPONENT_PKG\" --sign \"\$DEVELOPER_ID_INSTALLER\" \"$INSTALLER_PKG\""
   echo "  6. xcrun notarytool submit \"$INSTALLER_PKG\" --keychain-profile \"\$NOTARYTOOL_PROFILE\" --wait"

@@ -48,6 +48,11 @@ func inputSource(id: String) -> TISInputSource? {
     return inputSources(matching: query).first
 }
 
+func inputSources(id: String) -> [TISInputSource] {
+    let query = [kTISPropertyInputSourceID as String: id] as CFDictionary
+    return inputSources(matching: query)
+}
+
 func enabledInputSources() -> [[String: Any]] {
     let domain = "com.apple.HIToolbox" as CFString
     let key = "AppleEnabledInputSources" as CFString
@@ -110,10 +115,8 @@ func registerApp(at path: String) throws {
         throw CheckFailure.registrationFailed(status)
     }
 
-    for id in [expectedBundleID, expectedInputModeID] {
-        if let source = inputSource(id: id) {
-            _ = TISEnableInputSource(source)
-        }
+    if let inputMode = inputSource(id: expectedInputModeID) {
+        _ = TISEnableInputSource(inputMode)
     }
 
     try ensureEnabledInputSourceListContainsAgentIME()
@@ -124,7 +127,8 @@ func checkIndexed() throws {
         throw CheckFailure.missingBundleSource
     }
 
-    guard let inputMode = inputSource(id: expectedInputModeID) else {
+    let indexedInputModes = inputSources(id: expectedInputModeID)
+    guard let inputMode = indexedInputModes.first else {
         throw CheckFailure.missingInputMode
     }
 
@@ -148,6 +152,9 @@ func checkIndexed() throws {
     print("  bundle: id=\(stringProperty(bundleSource, kTISPropertyInputSourceID)) type=\(stringProperty(bundleSource, kTISPropertyInputSourceType))")
     print("  mode: id=\(stringProperty(inputMode, kTISPropertyInputSourceID)) name=\(stringProperty(inputMode, kTISPropertyLocalizedName))")
     print("  enabled input sources: contains \(expectedInputModeID)")
+    if indexedInputModes.count > 1 {
+        print("  warning: found \(indexedInputModes.count) indexed AgentIME Template sources; move old AgentIME.app backups out of Input Methods and restart Text Input services")
+    }
 }
 
 func run() throws {

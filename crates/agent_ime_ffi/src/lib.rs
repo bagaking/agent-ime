@@ -9,9 +9,12 @@ use std::ptr;
 use agent_ime_core::{CandidateWire, Engine, TemplateId, UsageCache};
 use fs2::FileExt;
 
+mod rime;
+
 pub struct AgentImeEngine {
     inner: Engine,
     usage_path: Option<String>,
+    rime: Option<rime::RimeEngine>,
 }
 
 thread_local! {
@@ -39,6 +42,22 @@ pub unsafe extern "C" fn agent_ime_engine_load_from_files(
     template_path: *const c_char,
     usage_path: *const c_char,
 ) -> *mut AgentImeEngine {
+    unsafe { agent_ime_engine_load_from_all(template_path, usage_path, ptr::null(), ptr::null()) }
+}
+
+/// # Safety
+///
+/// `template_path` must be a valid, NUL-terminated UTF-8 C string for the
+/// duration of this call. `usage_path`, `rime_shared_data_dir`, and
+/// `rime_user_data_dir` may be null, or they must be valid, NUL-terminated
+/// UTF-8 C strings for the duration of this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agent_ime_engine_load_from_all(
+    template_path: *const c_char,
+    usage_path: *const c_char,
+    rime_shared_data_dir: *const c_char,
+    rime_user_data_dir: *const c_char,
+) -> *mut AgentImeEngine {
     let Some(template_path) = string_from_c(template_path) else {
         set_last_error("template config path was null or invalid UTF-8");
         return ptr::null_mut();
@@ -52,11 +71,41 @@ pub unsafe extern "C" fn agent_ime_engine_load_from_files(
         };
         Some(path)
     };
+    let rime_paths = if rime_shared_data_dir.is_null() || rime_user_data_dir.is_null() {
+        None
+    } else {
+        let Some(shared_data_dir) = string_from_c(rime_shared_data_dir) else {
+            set_last_error("rime shared data dir was invalid UTF-8");
+            return ptr::null_mut();
+        };
+        let Some(user_data_dir) = string_from_c(rime_user_data_dir) else {
+            set_last_error("rime user data dir was invalid UTF-8");
+            return ptr::null_mut();
+        };
+        Some((shared_data_dir, user_data_dir))
+    };
 
     match Engine::from_json_file(template_path) {
         Ok(inner) => {
+            let rime = match rime_paths {
+                Some((shared_data_dir, user_data_dir)) => {
+                    match rime::RimeEngine::new(shared_data_dir, user_data_dir, "luna_pinyin_simp")
+                    {
+                        Ok(engine) => Some(engine),
+                        Err(error) => {
+                            set_last_error(error);
+                            return ptr::null_mut();
+                        }
+                    }
+                }
+                None => None,
+            };
             clear_last_error();
-            Box::into_raw(Box::new(AgentImeEngine { inner, usage_path }))
+            Box::into_raw(Box::new(AgentImeEngine {
+                inner,
+                usage_path,
+                rime,
+            }))
         }
         Err(error) => {
             set_last_error(error.to_string());
@@ -113,6 +162,132 @@ pub unsafe extern "C" fn agent_ime_query_candidates_json(
 
     clear_last_error();
     string_to_c(json)
+}
+
+/// # Safety
+///
+/// `shared_data_dir`, `user_data_dir`, `schema_id`, and `input` must be valid,
+/// NUL-terminated UTF-8 C strings for the duration of this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agent_ime_rime_smoke_candidates_json(
+    shared_data_dir: *const c_char,
+    user_data_dir: *const c_char,
+    schema_id: *const c_char,
+    input: *const c_char,
+) -> *mut c_char {
+    let Some(shared_data_dir) = string_from_c(shared_data_dir) else {
+        set_last_error("rime shared data dir was null or invalid UTF-8");
+        return ptr::null_mut();
+    };
+    let Some(user_data_dir) = string_from_c(user_data_dir) else {
+        set_last_error("rime user data dir was null or invalid UTF-8");
+        return ptr::null_mut();
+    };
+    let Some(schema_id) = string_from_c(schema_id) else {
+        set_last_error("rime schema id was null or invalid UTF-8");
+        return ptr::null_mut();
+    };
+    let Some(input) = string_from_c(input) else {
+        set_last_error("rime input was null or invalid UTF-8");
+        return ptr::null_mut();
+    };
+
+    let mut engine = match rime::RimeEngine::new(shared_data_dir, user_data_dir, &schema_id) {
+        Ok(engine) => engine,
+        Err(error) => {
+            set_last_error(error);
+            return ptr::null_mut();
+        }
+    };
+    let candidates = match engine.candidates(&input, 8) {
+        Ok(candidates) => candidates,
+        Err(error) => {
+            set_last_error(error);
+            return ptr::null_mut();
+        }
+    };
+    let json = match serde_json::to_string(&candidates) {
+        Ok(json) => json,
+        Err(error) => {
+            set_last_error(error.to_string());
+            return ptr::null_mut();
+        }
+    };
+
+    clear_last_error();
+    string_to_c(json)
+}
+
+/// # Safety
+///
+/// `engine` must be a valid engine pointer returned by this library. `input`
+/// must be a valid, NUL-terminated UTF-8 C string for the duration of this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agent_ime_query_input_candidates_json(
+    engine: *mut AgentImeEngine,
+    input: *const c_char,
+) -> *mut c_char {
+    let Some(engine) = engine_from_mut_ptr(engine) else {
+        set_last_error("engine pointer was null");
+        return ptr::null_mut();
+    };
+    let Some(input) = string_from_c(input) else {
+        set_last_error("candidate query input was null or invalid UTF-8");
+        return ptr::null_mut();
+    };
+
+    let candidates = match engine.input_candidates(&input) {
+        Ok(candidates) => candidates,
+        Err(error) => {
+            set_last_error(error);
+            return ptr::null_mut();
+        }
+    };
+    let json = match serde_json::to_string(&candidates) {
+        Ok(json) => json,
+        Err(error) => {
+            set_last_error(error.to_string());
+            return ptr::null_mut();
+        }
+    };
+
+    clear_last_error();
+    string_to_c(json)
+}
+
+/// # Safety
+///
+/// `engine` must be a valid engine pointer returned by this library. `input`
+/// must be a valid, NUL-terminated UTF-8 C string for the duration of this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agent_ime_select_rime_candidate(
+    engine: *mut AgentImeEngine,
+    input: *const c_char,
+    index: usize,
+) -> *mut c_char {
+    let Some(engine) = engine_from_mut_ptr(engine) else {
+        set_last_error("engine pointer was null");
+        return ptr::null_mut();
+    };
+    let Some(input) = string_from_c(input) else {
+        set_last_error("rime selection input was null or invalid UTF-8");
+        return ptr::null_mut();
+    };
+    let Some(rime) = &mut engine.rime else {
+        set_last_error("rime engine is not enabled");
+        return ptr::null_mut();
+    };
+
+    match rime.select(&input, index) {
+        Ok(text) => {
+            clear_last_error();
+            string_to_c(text)
+        }
+        Err(error) => {
+            set_last_error(error);
+            ptr::null_mut()
+        }
+    }
 }
 
 /// # Safety
@@ -222,6 +397,14 @@ fn engine_from_ptr<'a>(engine: *const AgentImeEngine) -> Option<&'a AgentImeEngi
     Some(unsafe { &*engine })
 }
 
+fn engine_from_mut_ptr<'a>(engine: *mut AgentImeEngine) -> Option<&'a mut AgentImeEngine> {
+    if engine.is_null() {
+        return None;
+    }
+
+    Some(unsafe { &mut *engine })
+}
+
 fn string_from_c(value: *const c_char) -> Option<String> {
     if value.is_null() {
         return None;
@@ -261,6 +444,96 @@ impl AgentImeEngine {
         let usage_cache = load_usage_cache_for_query(usage_path);
         self.inner.candidates_with_usage(input, &usage_cache)
     }
+
+    fn input_candidates(&mut self, input: &str) -> Result<Vec<rime::InputCandidateWire>, String> {
+        if input.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut candidates = Vec::new();
+
+        if let Some(rime) = &mut self.rime {
+            if looks_like_pinyin_input(input) {
+                candidates.extend(rime.candidates(input, 6)?.into_iter().map(|candidate| {
+                    rime::InputCandidateWire::Rime {
+                        text: candidate.text,
+                        comment: candidate.comment,
+                        index: candidate.index,
+                    }
+                }));
+            }
+        }
+
+        candidates.push(rime::InputCandidateWire::Original {
+            text: input.to_string(),
+        });
+
+        candidates.extend(
+            self.candidates(input)
+                .iter()
+                .map(rime::InputCandidateWire::from),
+        );
+        Ok(candidates)
+    }
+}
+
+fn looks_like_pinyin_input(input: &str) -> bool {
+    let lower = input.to_ascii_lowercase();
+    lower
+        .split(|character: char| !character.is_ascii_alphabetic())
+        .filter(|segment| segment.len() >= 2)
+        .any(can_segment_as_pinyin)
+}
+
+fn can_segment_as_pinyin(segment: &str) -> bool {
+    if segment.is_empty() {
+        return true;
+    }
+
+    (1..=segment.len().min(6)).any(|end| {
+        let (head, tail) = segment.split_at(end);
+        is_pinyin_syllable(head) && can_segment_as_pinyin(tail)
+    })
+}
+
+fn is_pinyin_syllable(value: &str) -> bool {
+    const SYLLABLES: &[&str] = &[
+        "a", "ai", "an", "ang", "ao", "ba", "bai", "ban", "bang", "bao", "bei", "ben", "beng",
+        "bi", "bian", "biao", "bie", "bin", "bing", "bo", "bu", "ca", "cai", "can", "cang", "cao",
+        "ce", "cen", "ceng", "cha", "chai", "chan", "chang", "chao", "che", "chen", "cheng", "chi",
+        "chong", "chou", "chu", "chuai", "chuan", "chuang", "chui", "chun", "chuo", "ci", "cong",
+        "cou", "cu", "cuan", "cui", "cun", "cuo", "da", "dai", "dan", "dang", "dao", "de", "dei",
+        "den", "deng", "di", "dia", "dian", "diao", "die", "ding", "diu", "dong", "dou", "du",
+        "duan", "dui", "dun", "duo", "e", "ei", "en", "eng", "er", "fa", "fan", "fang", "fei",
+        "fen", "feng", "fo", "fou", "fu", "ga", "gai", "gan", "gang", "gao", "ge", "gei", "gen",
+        "geng", "gong", "gou", "gu", "gua", "guai", "guan", "guang", "gui", "gun", "guo", "ha",
+        "hai", "han", "hang", "hao", "he", "hei", "hen", "heng", "hong", "hou", "hu", "hua",
+        "huai", "huan", "huang", "hui", "hun", "huo", "ji", "jia", "jian", "jiang", "jiao", "jie",
+        "jin", "jing", "jiong", "jiu", "ju", "juan", "jue", "jun", "ka", "kai", "kan", "kang",
+        "kao", "ke", "kei", "ken", "keng", "kong", "kou", "ku", "kua", "kuai", "kuan", "kuang",
+        "kui", "kun", "kuo", "la", "lai", "lan", "lang", "lao", "le", "lei", "leng", "li", "lia",
+        "lian", "liang", "liao", "lie", "lin", "ling", "liu", "lo", "long", "lou", "lu", "luan",
+        "lue", "lun", "luo", "lv", "m", "ma", "mai", "man", "mang", "mao", "me", "mei", "men",
+        "meng", "mi", "mian", "miao", "mie", "min", "ming", "miu", "mo", "mou", "mu", "n", "na",
+        "nai", "nan", "nang", "nao", "ne", "nei", "nen", "neng", "ng", "ni", "nian", "niang",
+        "niao", "nie", "nin", "ning", "niu", "nong", "nou", "nu", "nuan", "nue", "nuo", "nv", "o",
+        "ou", "pa", "pai", "pan", "pang", "pao", "pei", "pen", "peng", "pi", "pian", "piao", "pie",
+        "pin", "ping", "po", "pou", "pu", "qi", "qia", "qian", "qiang", "qiao", "qie", "qin",
+        "qing", "qiong", "qiu", "qu", "quan", "que", "qun", "ran", "rang", "rao", "re", "ren",
+        "reng", "ri", "rong", "rou", "ru", "ruan", "rui", "run", "ruo", "sa", "sai", "san", "sang",
+        "sao", "se", "sen", "seng", "sha", "shai", "shan", "shang", "shao", "she", "shei", "shen",
+        "sheng", "shi", "shou", "shu", "shua", "shuai", "shuan", "shuang", "shui", "shun", "shuo",
+        "si", "song", "sou", "su", "suan", "sui", "sun", "suo", "ta", "tai", "tan", "tang", "tao",
+        "te", "teng", "ti", "tian", "tiao", "tie", "ting", "tong", "tou", "tu", "tuan", "tui",
+        "tun", "tuo", "wa", "wai", "wan", "wang", "wei", "wen", "weng", "wo", "wu", "xi", "xia",
+        "xian", "xiang", "xiao", "xie", "xin", "xing", "xiong", "xiu", "xu", "xuan", "xue", "xun",
+        "ya", "yan", "yang", "yao", "ye", "yi", "yin", "ying", "yo", "yong", "you", "yu", "yuan",
+        "yue", "yun", "za", "zai", "zan", "zang", "zao", "ze", "zei", "zen", "zeng", "zha", "zhai",
+        "zhan", "zhang", "zhao", "zhe", "zhen", "zheng", "zhi", "zhong", "zhou", "zhu", "zhua",
+        "zhuai", "zhuan", "zhuang", "zhui", "zhun", "zhuo", "zi", "zong", "zou", "zu", "zuan",
+        "zui", "zun", "zuo",
+    ];
+    SYLLABLES.contains(&value)
 }
 
 fn load_usage_cache_for_query(path: &str) -> UsageCache {

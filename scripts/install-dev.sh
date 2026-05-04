@@ -15,6 +15,8 @@ Options:
 Environment:
   AGENT_IME_APP          Source app path. Defaults to target/macos/AgentIME.app.
   AGENT_IME_INSTALL_DIR  Install directory. Defaults to ~/Library/Input Methods.
+  AGENT_IME_BACKUP_DIR   Backup directory. Defaults to
+                         ~/Library/Application Support/AgentIME/Input Method Backups.
 EOF
 }
 
@@ -47,7 +49,7 @@ APP_NAME="AgentIME.app"
 APP="${AGENT_IME_APP:-$ROOT/target/macos/$APP_NAME}"
 INSTALL_DIR="${AGENT_IME_INSTALL_DIR:-$HOME/Library/Input Methods}"
 DEST="$INSTALL_DIR/$APP_NAME"
-BACKUP_DIR="$INSTALL_DIR/.AgentIME.backups"
+BACKUP_DIR="${AGENT_IME_BACKUP_DIR:-$HOME/Library/Application Support/AgentIME/Input Method Backups}"
 TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP_APP="$BACKUP_DIR/AgentIME.$TIMESTAMP.app"
 TMP_DEST="$INSTALL_DIR/.AgentIME.$TIMESTAMP.tmp.app"
