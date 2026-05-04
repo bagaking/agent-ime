@@ -6,31 +6,19 @@ final class InputController: IMKInputController {
     private static let enterCharacters: Set<String> = ["\r", "\n"]
     private static let escapeCharacter = "\u{1B}"
     private static let deleteCharacter = "\u{7F}"
+    private static let downArrowKeyCode = 125
+    private static let upArrowKeyCode = 126
     // US keyboard virtual key codes for number-row keys 1 through 9.
     private static let numberSelectionKeyCodes = [18, 19, 20, 21, 23, 22, 26, 28, 25]
+    private static let navigationKeyCodes: Set<Int> = [123, 124, downArrowKeyCode, upArrowKeyCode]
 
     private lazy var bridge = RustBridge.defaultBridge()
-    private lazy var candidatePanel: IMKCandidates? = {
-        guard let server = server() else {
-            return nil
-        }
-
-        let panel = IMKCandidates(
-            server: server,
-            panelType: kIMKSingleColumnScrollingCandidatePanel
-        )
-        panel?.setDismissesAutomatically(true)
-        panel?.setSelectionKeys(Self.numberSelectionKeyCodes)
-        panel?.setAttributes([IMKCandidatesSendServerKeyEventFirst: NSNumber(value: true)])
-        return panel
-    }()
+    private let candidatePanel = CandidatePanel()
 
     private var composition = ""
     private var currentCandidates: [InputCandidate] = []
-    private var currentCandidateDisplayTexts: [String] = []
-    private var originalCandidateDisplayText: String?
-    private var selectedCandidateKey: String?
-    private var candidateByDisplayText: [String: InputCandidate] = [:]
+    private var currentCandidateDisplayItems: [CandidateDisplayItem] = []
+    private var selectedCandidateIndex: Int?
 
     private var hasComposition: Bool {
         !composition.isEmpty
@@ -61,6 +49,14 @@ final class InputController: IMKInputController {
             return deleteBackward(to: sender)
         }
 
+        if moveSelectionIfNeeded(keyCode: keyCode) {
+            return true
+        }
+
+        if isNonComposingKey(string, keyCode: keyCode) {
+            return false
+        }
+
         guard shouldCompose(string, modifiers: flags) else {
             if hasComposition {
                 _ = commitOriginalText(to: sender)
@@ -70,6 +66,7 @@ final class InputController: IMKInputController {
 
         let wasComposing = hasComposition
         composition.append(string)
+        selectedCandidateIndex = nil
         refreshCandidates()
 
         if currentCandidates.isEmpty {
@@ -83,7 +80,7 @@ final class InputController: IMKInputController {
         }
 
         updateMarkedText(to: sender)
-        updateCandidatePanel()
+        updateCandidatePanel(to: sender)
         return true
     }
 
@@ -100,6 +97,10 @@ final class InputController: IMKInputController {
             return deleteBackward(to: sender)
         case #selector(NSResponder.cancelOperation(_:)):
             return discardComposition(to: sender)
+        case #selector(NSResponder.moveDown(_:)):
+            return moveSelectionByCommand(delta: 1)
+        case #selector(NSResponder.moveUp(_:)):
+            return moveSelectionByCommand(delta: -1)
         default:
             return false
         }
@@ -142,7 +143,7 @@ final class InputController: IMKInputController {
     }
 
     override func candidates(_ sender: Any!) -> [Any]! {
-        currentCandidateDisplayTexts
+        currentCandidateDisplayItems.map(\.displayText)
     }
 
     override func candidateSelectionChanged(_ candidateString: NSAttributedString!) {
@@ -150,7 +151,9 @@ final class InputController: IMKInputController {
             return
         }
 
-        selectedCandidateKey = candidate
+        selectedCandidateIndex = currentCandidateDisplayItems.firstIndex {
+            $0.displayText == candidate
+        }
     }
 
     override func candidateSelected(_ candidateString: NSAttributedString!) {
@@ -182,17 +185,71 @@ final class InputController: IMKInputController {
         return string.rangeOfCharacter(from: .controlCharacters) == nil
     }
 
+    private func moveSelectionIfNeeded(keyCode: Int) -> Bool {
+        guard hasComposition, currentCandidates.isEmpty == false else {
+            return false
+        }
+
+        switch keyCode {
+        case Self.downArrowKeyCode:
+            moveSelection(delta: 1)
+            return true
+        case Self.upArrowKeyCode:
+            moveSelection(delta: -1)
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func moveSelectionByCommand(delta: Int) -> Bool {
+        guard hasComposition, currentCandidates.isEmpty == false else {
+            return false
+        }
+
+        moveSelection(delta: delta)
+        return true
+    }
+
+    private func moveSelection(delta: Int) {
+        guard currentCandidates.isEmpty == false else {
+            selectedCandidateIndex = nil
+            return
+        }
+
+        if selectedCandidateIndex == nil {
+            selectedCandidateIndex = delta > 0 ? 0 : currentCandidates.count - 1
+            candidatePanel.setSelectedIndex(selectedCandidateIndex)
+            return
+        }
+
+        let currentIndex = selectedCandidateIndex ?? 0
+        selectedCandidateIndex = (currentIndex + delta + currentCandidates.count) % currentCandidates.count
+        candidatePanel.setSelectedIndex(selectedCandidateIndex)
+    }
+
+    private func isNonComposingKey(_ string: String, keyCode: Int) -> Bool {
+        if Self.navigationKeyCodes.contains(keyCode) {
+            return true
+        }
+
+        return string.unicodeScalars.contains { scalar in
+            scalar.value >= 0xF700 && scalar.value <= 0xF8FF
+        }
+    }
+
     private func deleteBackward(to sender: Any!) -> Bool {
         guard hasComposition else {
             return false
         }
 
         composition.removeLast()
+        selectedCandidateIndex = nil
 
         if hasComposition {
             refreshCandidates()
             updateMarkedText(to: sender)
-            updateCandidatePanel()
+            updateCandidatePanel(to: sender)
         } else {
             clearMarkedText(to: sender)
             resetSession()
@@ -210,8 +267,8 @@ final class InputController: IMKInputController {
             refreshCandidates()
         }
 
-        if let selectedCandidateKey {
-            return commitDisplayCandidate(displayText: selectedCandidateKey, to: sender)
+        if let selectedCandidateIndex {
+            return commitCandidate(atDisplayIndex: selectedCandidateIndex, to: sender)
         }
 
         return commitOriginalText(to: sender)
@@ -222,23 +279,19 @@ final class InputController: IMKInputController {
     }
 
     private func commitCandidate(atDisplayIndex index: Int, to sender: Any!) -> Bool {
-        guard currentCandidateDisplayTexts.indices.contains(index) else {
+        guard currentCandidates.indices.contains(index) else {
             return false
         }
 
-        return commitDisplayCandidate(displayText: currentCandidateDisplayTexts[index], to: sender)
+        return commit(candidate: currentCandidates[index], to: sender)
     }
 
     private func commitDisplayCandidate(displayText: String, to sender: Any!) -> Bool {
-        if displayText == originalCandidateDisplayText {
+        guard let index = currentCandidateDisplayItems.firstIndex(where: { $0.displayText == displayText }) else {
             return commitOriginalText(to: sender)
         }
 
-        guard let candidate = candidateByDisplayText[displayText] else {
-            return commitOriginalText(to: sender)
-        }
-
-        return commit(candidate: candidate, to: sender)
+        return commitCandidate(atDisplayIndex: index, to: sender)
     }
 
     private func commitSpace(to sender: Any!) -> Bool {
@@ -246,9 +299,8 @@ final class InputController: IMKInputController {
             return false
         }
 
-        if let selectedCandidateKey,
-           selectedCandidateKey != originalCandidateDisplayText {
-            return commitDisplayCandidate(displayText: selectedCandidateKey, to: sender)
+        if let selectedCandidateIndex {
+            return commitCandidate(atDisplayIndex: selectedCandidateIndex, to: sender)
         }
 
         if let candidate = currentCandidates.first(where: { candidate in
@@ -264,12 +316,12 @@ final class InputController: IMKInputController {
     }
 
     private func candidateSelectionIndex(for keyCode: Int) -> Int? {
-        guard hasComposition, currentCandidateDisplayTexts.isEmpty == false else {
+        guard hasComposition, currentCandidateDisplayItems.isEmpty == false else {
             return nil
         }
 
         guard let index = Self.numberSelectionKeyCodes.firstIndex(of: keyCode),
-              currentCandidateDisplayTexts.indices.contains(index) else {
+              currentCandidates.indices.contains(index) else {
             return nil
         }
 
@@ -391,9 +443,9 @@ final class InputController: IMKInputController {
     private func refreshCandidates() {
         currentCandidates = hasComposition ? queryCandidates() : []
         rebuildCandidateDisplayMap()
-        if let selectedCandidateKey,
-           candidateByDisplayText[selectedCandidateKey] == nil {
-            self.selectedCandidateKey = nil
+        if let selectedCandidateIndex,
+           currentCandidates.indices.contains(selectedCandidateIndex) == false {
+            self.selectedCandidateIndex = nil
         }
     }
 
@@ -407,80 +459,106 @@ final class InputController: IMKInputController {
     }
 
     private func rebuildCandidateDisplayMap() {
-        candidateByDisplayText = [:]
-        originalCandidateDisplayText = nil
-
         guard currentCandidates.isEmpty == false else {
-            currentCandidateDisplayTexts = []
+            currentCandidateDisplayItems = []
             return
         }
 
-        currentCandidateDisplayTexts = currentCandidates
+        currentCandidateDisplayItems = currentCandidates
             .enumerated()
             .map { index, candidate in
-                displayText(for: candidate, at: index)
+                displayItem(for: candidate, at: index)
             }
-        originalCandidateDisplayText = currentCandidates
-            .enumerated()
-            .first { _, candidate in
-                if case .original = candidate {
-                    return true
-                }
-                return false
-            }
-            .map { index, _ in
-                currentCandidateDisplayTexts[index]
-            }
-
-        candidateByDisplayText = Dictionary(
-            uniqueKeysWithValues: zip(currentCandidateDisplayTexts, currentCandidates)
-        )
     }
 
-    private func displayText(for candidate: InputCandidate, at index: Int) -> String {
+    private func displayItem(for candidate: InputCandidate, at index: Int) -> CandidateDisplayItem {
         switch candidate {
         case .original:
-            return "\(index + 1). \(composition)  [原文]"
+            return CandidateDisplayItem(number: index + 1, primary: composition, secondary: "原文")
         case let .rime(text, comment, _):
-            let suffix = comment.isEmpty ? "[拼音]" : "[\(comment)]"
-            return "\(index + 1). \(text)  \(suffix)"
+            return CandidateDisplayItem(
+                number: index + 1,
+                primary: text,
+                secondary: comment.isEmpty ? nil : comment
+            )
         case let .template(candidate):
-            return "\(index + 1). \(candidate.title)  [prompt: \(candidate.trigger)]  <\(candidate.templateId)>"
+            return CandidateDisplayItem(
+                number: index + 1,
+                primary: candidate.title,
+                secondary: "prompt: \(candidate.trigger)"
+            )
         }
     }
 
-    private func updateCandidatePanel() {
-        guard let candidatePanel else {
-            return
-        }
-
+    private func updateCandidatePanel(to sender: Any!) {
         guard hasComposition, currentCandidates.isEmpty == false else {
             hideCandidatePanel()
             return
         }
 
-        candidatePanel.setCandidateData(currentCandidateDisplayTexts)
-        candidatePanel.update()
-        if candidatePanel.isVisible() == false {
-            candidatePanel.show(kIMKLocateCandidatesBelowHint)
-        }
+        candidatePanel.show(
+            items: currentCandidateDisplayItems,
+            selectedIndex: selectedCandidateIndex,
+            near: candidateAnchorRect(for: sender),
+            onSelectionChanged: { [weak self] index in
+                self?.selectedCandidateIndex = index
+            },
+            onCommit: { [weak self] index in
+                guard let self else {
+                    return
+                }
+
+                _ = self.commitCandidate(atDisplayIndex: index, to: self.client())
+            }
+        )
     }
 
     private func hideCandidatePanel() {
-        guard let candidatePanel, candidatePanel.isVisible() else {
-            return
+        candidatePanel.hide()
+    }
+
+    private func candidateAnchorRect(for sender: Any!) -> NSRect {
+        let textInputClient = sender as? NSTextInputClient
+            ?? client() as? NSTextInputClient
+        guard let textInputClient else {
+            return fallbackAnchorRect()
         }
 
-        candidatePanel.hide()
+        var actualRange = NSRange(location: NSNotFound, length: 0)
+        let markedRange = textInputClient.markedRange()
+        let queryRange = markedRange.location == NSNotFound
+            ? textInputClient.selectedRange()
+            : markedRange
+        let rect = textInputClient.firstRect(
+            forCharacterRange: queryRange,
+            actualRange: &actualRange
+        )
+
+        if rect.isEmpty || rect.origin.x.isNaN || rect.origin.y.isNaN {
+            return fallbackAnchorRect()
+        }
+
+        return rect
+    }
+
+    private func fallbackAnchorRect() -> NSRect {
+        guard let screen = NSScreen.main else {
+            return NSRect(x: 80, y: 700, width: 1, height: 24)
+        }
+
+        return NSRect(
+            x: screen.visibleFrame.midX - 120,
+            y: screen.visibleFrame.midY,
+            width: 1,
+            height: 24
+        )
     }
 
     private func resetSession() {
         composition = ""
         currentCandidates = []
-        currentCandidateDisplayTexts = []
-        originalCandidateDisplayText = nil
-        selectedCandidateKey = nil
-        candidateByDisplayText = [:]
+        currentCandidateDisplayItems = []
+        selectedCandidateIndex = nil
         hideCandidatePanel()
     }
 }

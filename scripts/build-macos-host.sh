@@ -53,6 +53,7 @@ swiftc \
   -import-objc-header "$FFI_HEADER" \
   "$ROOT/macos/AgentIME/Sources/main.swift" \
   "$ROOT/macos/AgentIME/Sources/AppDelegate.swift" \
+  "$ROOT/macos/AgentIME/Sources/CandidatePanel.swift" \
   "$ROOT/macos/AgentIME/Sources/InputController.swift" \
   "$ROOT/macos/AgentIME/Sources/RustBridge.swift" \
   "$FFI_LIB" \

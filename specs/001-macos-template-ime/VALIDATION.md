@@ -45,9 +45,14 @@ Required before release:
 - type `pingshen`
 - verify normal Chinese candidates from Rime appear before original text and the
   prompt candidate
+- verify candidate window height follows the number of visible candidates
+  without a large empty tail
+- verify normal Chinese candidate rows do not show a redundant `[拼音]` tag
 - press plain space and verify one normal Chinese candidate is committed
 - type `pingshen` again, select one normal Chinese candidate, and verify Chinese
   text is committed
+- press arrow keys while composing and verify they move selection or pass
+  through without adding arrow/function-key characters to the marked text
 - commit candidate
 - verify expanded prompt text appears in TextEdit
 - commit one Chinese candidate twice and verify `usage.json` contains only
