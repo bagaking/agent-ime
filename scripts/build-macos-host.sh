@@ -54,6 +54,7 @@ swiftc \
   "$ROOT/macos/AgentIME/Sources/main.swift" \
   "$ROOT/macos/AgentIME/Sources/AppDelegate.swift" \
   "$ROOT/macos/AgentIME/Sources/CandidatePanel.swift" \
+  "$ROOT/macos/AgentIME/Sources/InputSettings.swift" \
   "$ROOT/macos/AgentIME/Sources/InputController.swift" \
   "$ROOT/macos/AgentIME/Sources/RustBridge.swift" \
   "$FFI_LIB" \
@@ -68,6 +69,7 @@ cp "$ROOT/macos/AgentIME/Resources/Info.plist" "$CONTENTS_DIR/Info.plist"
 /usr/bin/ditto "$ROOT/macos/AgentIME/Resources" "$RESOURCES_DIR"
 rm -f "$RESOURCES_DIR/Info.plist"
 cp "$ROOT/examples/templates.json" "$RESOURCES_DIR/templates.json"
+cp "$ROOT/examples/settings.json" "$RESOURCES_DIR/settings.json"
 "$ROOT/scripts/bundle-rime-runtime.sh" "$TMP_BUILD_DIR" "$RIME_LIB_DIR"
 
 codesign --force --deep --sign - "$TMP_BUILD_DIR" >/dev/null

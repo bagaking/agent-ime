@@ -102,6 +102,20 @@ MODE_VISIBLE="$(/usr/libexec/PlistBuddy -c "Print :ComponentInputModeDict:tsInpu
 plutil -lint "$INFO_PLIST" >/dev/null
 test -x "$APP/Contents/MacOS/$EXECUTABLE_NAME"
 test -s "$APP/Contents/Resources/templates.json"
+test -s "$APP/Contents/Resources/settings.json"
+ruby -rjson -e '
+settings = JSON.parse(File.read(ARGV.fetch(0)))
+unless settings["visible_candidate_limit"].is_a?(Integer) &&
+       (1..9).cover?(settings["visible_candidate_limit"])
+  abort("settings.json visible_candidate_limit must be an integer from 1 to 9")
+end
+unless %w[compact comfortable].include?(settings["candidate_layout_density"])
+  abort("settings.json candidate_layout_density must be compact or comfortable")
+end
+%w[left_right_paging_enabled prompt_candidates_enabled usage_history_enabled].each do |key|
+  abort("settings.json #{key} must be a boolean") unless [true, false].include?(settings[key])
+end
+' "$APP/Contents/Resources/settings.json"
 test -s "$APP/Contents/Resources/rime/luna_pinyin_simp.schema.yaml"
 test -s "$APP/Contents/Resources/opencc/t2s.json"
 test -s "$APP/Contents/Frameworks/librime.1.dylib"

@@ -172,21 +172,37 @@ original composition first so plain space commits original text plus a space.
 Template candidates are never expanded by plain space; explicit candidate
 selection can expand template candidates.
 
+The original composition is displayed as a fixed bar above numbered candidates.
+It is committed by Enter and does not occupy a candidate number. Candidate
+numbers only address selectable Rime/template candidates, which keeps number
+selection stable and avoids making original text look like a conversion option.
+
 The candidate window is custom-drawn instead of using `IMKCandidates` so its
 height can follow the visible candidate count. It should anchor from
 `IMKTextInput` geometry, preferring `attributesForCharacterIndex` line
 rectangles and falling back to `firstRectForCharacterRange`; screen-center
 fallback is only for clients that do not expose usable geometry.
 
+Left and right arrows are owned by the IME while composing. They page through
+the selectable candidate list and must keep the candidate panel visible. Up and
+down arrows move selection inside the current page.
+
 Backspace should keep the active composition alive until it becomes empty. If
 Rime or template lookup temporarily returns no candidates for a partial
-composition, the host restores an original-text candidate rather than committing
-or cancelling the session.
+composition, the host keeps the composition bar visible rather than committing
+or cancelling the session. The Rust mixed-candidate payload still includes an
+`original` tag for compatibility, but the Swift host filters it out of the
+numbered candidate list.
 
 Rime query gating should admit both full pinyin and common initial-letter
-abbreviations such as `wm` and `ps`. Candidate count is a setting candidate:
-the current default is a conservative inline limit in the FFI layer, while a
-future settings model should move that value out of code.
+abbreviations such as `wm` and `ps`. The Swift host loads `settings.json` from
+`~/Library/Application Support/AgentIME/settings.json`, falling back to the
+bundled default. The current settings model controls visible page size, compact
+versus comfortable layout density, left/right paging, prompt candidate
+visibility, and usage-history enablement. The Rime bundled `page_size` should
+stay aligned with the default visible page size. Rust asks Rime for a larger
+prefetch window so the Swift host has enough candidates for at least one
+additional page.
 
 Settings should be modeled as product configuration, separate from template
 content and usage history. Prompt/template visibility, memory/intent-cache

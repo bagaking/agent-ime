@@ -91,6 +91,15 @@ print_prereq() {
   fi
 }
 
+print_tool_prereq() {
+  local name="$1"
+  if command -v "$name" >/dev/null 2>&1; then
+    echo "  $name: available"
+  else
+    echo "  $name: missing"
+  fi
+}
+
 require_env() {
   local name="$1"
   local value="${!name:-}"
@@ -143,6 +152,7 @@ TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 plutil -lint "$INFO_PLIST" >/dev/null
 test -x "$APP/Contents/MacOS/$EXECUTABLE_NAME"
 test -s "$APP/Contents/Resources/templates.json"
+test -s "$APP/Contents/Resources/settings.json"
 test -s "$APP/Contents/Resources/rime/luna_pinyin_simp.schema.yaml"
 test -s "$APP/Contents/Resources/opencc/t2s.json"
 test -s "$APP/Contents/Frameworks/librime.1.dylib"
@@ -181,6 +191,9 @@ fi
 mkdir -p "$DIST"
 
 if [[ "$DRY_RUN" == "1" ]]; then
+  prepare_pkgroot
+  prepare_pkg_scripts
+
   echo "Dry run package plan:"
   if [[ "$SKIP_BUILD" == "1" ]]; then
     echo "  build: skipped by --skip-build"
@@ -194,6 +207,8 @@ if [[ "$DRY_RUN" == "1" ]]; then
   echo "  executable archs: ${APP_ARCHS:-unknown}"
   echo "  release arch policy: $RELEASE_ARCH"
   echo "  dist: $DIST"
+  echo "  pkgroot: prepared and verified at $PKG_ROOT"
+  echo "  pkg scripts: prepared at $PKG_SCRIPTS"
   echo
   echo "Unsigned development build:"
   echo "  install locally with ./scripts/install-dev.sh"
@@ -213,6 +228,13 @@ if [[ "$DRY_RUN" == "1" ]]; then
   print_prereq DEVELOPER_ID_APPLICATION
   print_prereq DEVELOPER_ID_INSTALLER
   print_prereq NOTARYTOOL_PROFILE
+  echo
+  echo "Release tools:"
+  print_tool_prereq codesign
+  print_tool_prereq pkgbuild
+  print_tool_prereq productbuild
+  print_tool_prereq xcrun
+  print_tool_prereq spctl
   exit 0
 fi
 

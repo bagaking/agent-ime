@@ -1,4 +1,4 @@
-# Template Configuration
+# Configuration
 
 AgentIME loads user templates from:
 
@@ -95,3 +95,38 @@ For manual testing, edit:
 ```
 
 Then reinstall or restart AgentIME so the host reloads the file.
+
+## Input Settings
+
+Candidate UI and trust-sensitive behavior are loaded from:
+
+```text
+~/Library/Application Support/AgentIME/settings.json
+```
+
+If that file does not exist, the app falls back to the bundled
+`settings.json`.
+
+```json
+{
+  "visible_candidate_limit": 9,
+  "candidate_layout_density": "compact",
+  "left_right_paging_enabled": true,
+  "prompt_candidates_enabled": true,
+  "usage_history_enabled": true
+}
+```
+
+- `visible_candidate_limit`: how many numbered candidates to show per page.
+  Values are clamped to `1...9` because number-row selection only has keys
+  `1...9`.
+- `candidate_layout_density`: `compact` or `comfortable`.
+- `left_right_paging_enabled`: when enabled, left and right arrows page
+  candidates while composing.
+- `prompt_candidates_enabled`: when disabled, configured prompt templates are
+  hidden and AgentIME behaves like normal text/Rime input.
+- `usage_history_enabled`: when disabled, AgentIME does not read `usage.json`
+  for ranking and does not record committed template ids.
+
+Malformed user settings are logged and ignored so a broken settings file does
+not disable the input method. Missing fields keep their default values.

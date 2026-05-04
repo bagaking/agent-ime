@@ -11,7 +11,7 @@ use fs2::FileExt;
 
 mod rime;
 
-const RIME_INLINE_CANDIDATE_LIMIT: usize = 8;
+const RIME_PREFETCH_CANDIDATE_LIMIT: usize = 16;
 
 pub struct AgentImeEngine {
     inner: Engine,
@@ -457,7 +457,7 @@ impl AgentImeEngine {
         if let Some(rime) = &mut self.rime {
             if looks_like_pinyin_input(input) {
                 candidates.extend(
-                    rime.candidates(input, RIME_INLINE_CANDIDATE_LIMIT)?
+                    rime.candidates(input, RIME_PREFETCH_CANDIDATE_LIMIT)?
                         .into_iter()
                         .map(|candidate| rime::InputCandidateWire::Rime {
                             text: candidate.text,

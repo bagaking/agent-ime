@@ -35,7 +35,9 @@ Required before release:
 - verify AgentIME is present in the current user's enabled input source list
 - select AgentIME from the input menu
 - type `revie` in TextEdit
-- verify original text appears before the `review` template candidate
+- verify original text appears in a fixed composition bar above numbered
+  candidates
+- press Enter and verify TextEdit receives `revie`
 - press plain space and verify TextEdit receives `revie `, not the expanded
   review prompt
 - type `revie` again, explicitly select the review template candidate, and
@@ -47,6 +49,18 @@ Required before release:
   prompt candidate
 - type abbreviated pinyin such as `wm`
 - verify normal Chinese candidates from Rime appear
+- verify original text does not consume a candidate number
+- press left and right arrows while composing and verify the candidate panel
+  stays visible while the candidate list pages
+- create `~/Library/Application Support/AgentIME/settings.json` with
+  `"visible_candidate_limit": 5`, restart AgentIME, and verify the candidate
+  list pages after five selectable candidates
+- set `"candidate_layout_density": "comfortable"`, restart AgentIME, and verify
+  the candidate panel switches to the taller layout
+- set `"prompt_candidates_enabled": false`, restart AgentIME, and verify
+  template candidates are hidden while normal Rime candidates still appear
+- set `"usage_history_enabled": false`, restart AgentIME, commit a template,
+  and verify no usage-history ranking or recording occurs
 - verify candidate window height follows the number of visible candidates
   without a large empty tail
 - verify candidate window appears near the active text insertion point, not at

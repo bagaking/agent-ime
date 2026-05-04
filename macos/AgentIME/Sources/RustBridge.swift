@@ -77,9 +77,13 @@ final class RustBridge {
     private let engine: OpaquePointer?
 
     static func defaultBridge() -> RustBridge {
-        RustBridge(
+        defaultBridge(settings: InputSettings.loadDefault())
+    }
+
+    static func defaultBridge(settings: InputSettings) -> RustBridge {
+        return RustBridge(
             configPath: RustBridge.defaultConfigPath(),
-            usagePath: RustBridge.defaultUsagePath(),
+            usagePath: settings.usageHistoryEnabled ? RustBridge.defaultUsagePath() : nil,
             rimeSharedDataPath: RustBridge.defaultRimeSharedDataPath(),
             rimeUserDataPath: RustBridge.defaultRimeUserDataPath()
         )

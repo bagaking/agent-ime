@@ -47,10 +47,12 @@ The IME should suggest candidates for:
 Fuzzy matching can be added after exact/prefix matching is reliable.
 
 Template suggestions must behave like user-defined phrase candidates, not like
-the only input path. The original typed text remains a candidate and normal text
-entry must remain possible even when a template trigger also matches. Plain
-space must never expand a template candidate; template expansion requires
-explicit candidate selection.
+the only input path. The original typed text remains visible in a fixed
+composition bar and normal text entry must remain possible even when a template
+trigger also matches. Pressing Enter commits the original typed text directly;
+the original text does not need its own numbered candidate. Plain space must
+never expand a template candidate; template expansion requires explicit
+candidate selection.
 
 ### Chinese Input
 
@@ -101,6 +103,8 @@ Settings should eventually cover behavior that affects trust, privacy, or
 candidate density:
 
 - maximum visible Chinese candidates
+- compact or comfortable candidate layout density
+- candidate paging key bindings
 - prompt/template candidate visibility and ordering
 - template source location and reload behavior
 - memory and intent-cache enablement
@@ -110,6 +114,16 @@ candidate density:
 The default mode remains conservative: normal text input works first, prompt
 and memory features appear as explicit candidates, and committing a prompt
 requires choosing that candidate.
+
+The current file-based settings surface lives at:
+
+```text
+~/Library/Application Support/AgentIME/settings.json
+```
+
+It controls visible candidate count, layout density, left/right paging, prompt
+candidate visibility, and usage-history enablement. The installer bundles a
+default `settings.json` for first launch.
 
 ## Non-Goals For First Release
 
@@ -137,6 +151,8 @@ The first release candidate is acceptable when:
 - macOS recognizes the app as an input method
 - the IME can be selected from the system input source menu
 - typing a configured trigger offers at least one candidate
+- typing any composition shows a fixed original-text bar that can be committed
+  with Enter
 - selecting a candidate commits expanded template text into the focused app
 - typing a configured English trigger followed by plain space commits the
   original text and does not accidentally expand the template

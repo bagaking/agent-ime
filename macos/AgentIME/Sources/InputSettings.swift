@@ -1,0 +1,119 @@
+import Foundation
+
+enum CandidateLayoutDensity: String, Decodable {
+    case compact
+    case comfortable
+}
+
+struct InputSettings {
+    private static let maximumNumberedCandidateLimit = 9
+
+    let visibleCandidateLimit: Int
+    let candidateLayoutDensity: CandidateLayoutDensity
+    let leftRightPagingEnabled: Bool
+    let promptCandidatesEnabled: Bool
+    let usageHistoryEnabled: Bool
+
+    init(
+        visibleCandidateLimit: Int = 9,
+        candidateLayoutDensity: CandidateLayoutDensity = .compact,
+        leftRightPagingEnabled: Bool = true,
+        promptCandidatesEnabled: Bool = true,
+        usageHistoryEnabled: Bool = true
+    ) {
+        self.visibleCandidateLimit = min(
+            max(visibleCandidateLimit, 1),
+            Self.maximumNumberedCandidateLimit
+        )
+        self.candidateLayoutDensity = candidateLayoutDensity
+        self.leftRightPagingEnabled = leftRightPagingEnabled
+        self.promptCandidatesEnabled = promptCandidatesEnabled
+        self.usageHistoryEnabled = usageHistoryEnabled
+    }
+
+    static func loadDefault() -> InputSettings {
+        let decoder = JSONDecoder()
+        if let userSettingsURL, FileManager.default.fileExists(atPath: userSettingsURL.path) {
+            do {
+                let data = try Data(contentsOf: userSettingsURL)
+                return try decoder.decode(InputSettingsPayload.self, from: data).settings(
+                    loggingPrefix: "user settings"
+                )
+            } catch {
+                NSLog("AgentIME user settings load failed at \(userSettingsURL.path): \(error)")
+            }
+        }
+
+        if let bundledURL = Bundle.main.url(forResource: "settings", withExtension: "json"),
+           FileManager.default.fileExists(atPath: bundledURL.path) {
+            do {
+                let data = try Data(contentsOf: bundledURL)
+                return try decoder.decode(InputSettingsPayload.self, from: data).settings(
+                    loggingPrefix: "bundled settings"
+                )
+            } catch {
+                NSLog("AgentIME bundled settings load failed at \(bundledURL.path): \(error)")
+            }
+        }
+
+        return InputSettings()
+    }
+
+    static var userSettingsURL: URL? {
+        let applicationSupport = FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first
+
+        return applicationSupport?
+            .appendingPathComponent("AgentIME", isDirectory: true)
+            .appendingPathComponent("settings.json")
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case visibleCandidateLimit = "visible_candidate_limit"
+        case candidateLayoutDensity = "candidate_layout_density"
+        case leftRightPagingEnabled = "left_right_paging_enabled"
+        case promptCandidatesEnabled = "prompt_candidates_enabled"
+        case usageHistoryEnabled = "usage_history_enabled"
+    }
+}
+
+private struct InputSettingsPayload: Decodable {
+    let visibleCandidateLimit: Int?
+    let candidateLayoutDensity: String?
+    let leftRightPagingEnabled: Bool?
+    let promptCandidatesEnabled: Bool?
+    let usageHistoryEnabled: Bool?
+
+    func settings(loggingPrefix: String) -> InputSettings {
+        InputSettings(
+            visibleCandidateLimit: visibleCandidateLimit ?? 9,
+            candidateLayoutDensity: decodedLayoutDensity(loggingPrefix: loggingPrefix),
+            leftRightPagingEnabled: leftRightPagingEnabled ?? true,
+            promptCandidatesEnabled: promptCandidatesEnabled ?? true,
+            usageHistoryEnabled: usageHistoryEnabled ?? true
+        )
+    }
+
+    private func decodedLayoutDensity(loggingPrefix: String) -> CandidateLayoutDensity {
+        guard let candidateLayoutDensity else {
+            return .compact
+        }
+
+        guard let density = CandidateLayoutDensity(rawValue: candidateLayoutDensity) else {
+            NSLog("AgentIME \(loggingPrefix) ignored invalid candidate_layout_density: \(candidateLayoutDensity)")
+            return .compact
+        }
+
+        return density
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case visibleCandidateLimit = "visible_candidate_limit"
+        case candidateLayoutDensity = "candidate_layout_density"
+        case leftRightPagingEnabled = "left_right_paging_enabled"
+        case promptCandidatesEnabled = "prompt_candidates_enabled"
+        case usageHistoryEnabled = "usage_history_enabled"
+    }
+}

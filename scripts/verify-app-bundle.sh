@@ -21,6 +21,7 @@ fi
 
 APP="$1"
 INFO_PLIST="$APP/Contents/Info.plist"
+SETTINGS_JSON="$APP/Contents/Resources/settings.json"
 
 if [[ ! -d "$APP" ]]; then
   echo "App bundle does not exist: $APP" >&2
@@ -60,6 +61,25 @@ if [[ ! -s "$APP/Contents/Resources/templates.json" ]]; then
   echo "App bundle is missing bundled templates: Contents/Resources/templates.json" >&2
   exit 1
 fi
+
+if [[ ! -s "$SETTINGS_JSON" ]]; then
+  echo "App bundle is missing bundled settings: Contents/Resources/settings.json" >&2
+  exit 1
+fi
+
+ruby -rjson -e '
+settings = JSON.parse(File.read(ARGV.fetch(0)))
+unless settings["visible_candidate_limit"].is_a?(Integer) &&
+       (1..9).cover?(settings["visible_candidate_limit"])
+  abort("settings.json visible_candidate_limit must be an integer from 1 to 9")
+end
+unless %w[compact comfortable].include?(settings["candidate_layout_density"])
+  abort("settings.json candidate_layout_density must be compact or comfortable")
+end
+%w[left_right_paging_enabled prompt_candidates_enabled usage_history_enabled].each do |key|
+  abort("settings.json #{key} must be a boolean") unless [true, false].include?(settings[key])
+end
+' "$SETTINGS_JSON"
 
 if [[ ! -s "$APP/Contents/Resources/rime/default.yaml" ]]; then
   echo "App bundle is missing bundled Rime default config: Contents/Resources/rime/default.yaml" >&2
