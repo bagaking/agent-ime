@@ -45,12 +45,18 @@ Required before release:
 - type `pingshen`
 - verify normal Chinese candidates from Rime appear before original text and the
   prompt candidate
+- type abbreviated pinyin such as `wm`
+- verify normal Chinese candidates from Rime appear
 - verify candidate window height follows the number of visible candidates
   without a large empty tail
+- verify candidate window appears near the active text insertion point, not at
+  screen center
 - verify normal Chinese candidate rows do not show a redundant `[拼音]` tag
 - press plain space and verify one normal Chinese candidate is committed
 - type `pingshen` again, select one normal Chinese candidate, and verify Chinese
   text is committed
+- type `pingshen`, press delete several times, and verify the marked text and
+  candidate window remain active until the composition becomes empty
 - press arrow keys while composing and verify they move selection or pass
   through without adding arrow/function-key characters to the marked text
 - commit candidate

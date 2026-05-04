@@ -71,12 +71,11 @@ final class InputController: IMKInputController {
 
         if currentCandidates.isEmpty {
             if wasComposing {
-                _ = commitOriginalText(to: sender)
-                return true
+                restoreOriginalCandidate()
+            } else {
+                resetSession()
+                return false
             }
-
-            resetSession()
-            return false
         }
 
         updateMarkedText(to: sender)
@@ -496,6 +495,7 @@ final class InputController: IMKInputController {
             return
         }
 
+        updateCandidatePanelLevel(for: sender)
         candidatePanel.show(
             items: currentCandidateDisplayItems,
             selectedIndex: selectedCandidateIndex,
@@ -517,28 +517,78 @@ final class InputController: IMKInputController {
         candidatePanel.hide()
     }
 
+    private func updateCandidatePanelLevel(for sender: Any!) {
+        let textInput: IMKTextInput? = (sender as? IMKTextInput) ?? client()
+        guard let textInput else {
+            return
+        }
+
+        candidatePanel.setWindowLevel(textInput.windowLevel())
+    }
+
     private func candidateAnchorRect(for sender: Any!) -> NSRect {
-        let textInputClient = sender as? NSTextInputClient
-            ?? client() as? NSTextInputClient
-        guard let textInputClient else {
+        let textInput: IMKTextInput? = (sender as? IMKTextInput) ?? client()
+        guard let textInput else {
             return fallbackAnchorRect()
         }
 
-        var actualRange = NSRange(location: NSNotFound, length: 0)
-        let markedRange = textInputClient.markedRange()
-        let queryRange = markedRange.location == NSNotFound
-            ? textInputClient.selectedRange()
-            : markedRange
-        let rect = textInputClient.firstRect(
-            forCharacterRange: queryRange,
-            actualRange: &actualRange
+        if let rect = anchorRectFromLineAttributes(textInput) {
+            return rect
+        }
+
+        if let rect = anchorRectFromCharacterRange(textInput) {
+            return rect
+        }
+
+        return fallbackAnchorRect()
+    }
+
+    private func anchorRectFromLineAttributes(_ textInput: IMKTextInput) -> NSRect? {
+        var lineRect = NSRect.zero
+        _ = textInput.attributes(
+            forCharacterIndex: max(composition.utf16.count - 1, 0),
+            lineHeightRectangle: &lineRect
         )
 
-        if rect.isEmpty || rect.origin.x.isNaN || rect.origin.y.isNaN {
-            return fallbackAnchorRect()
+        guard isUsableAnchorRect(lineRect) else {
+            return nil
+        }
+
+        return lineRect
+    }
+
+    private func anchorRectFromCharacterRange(_ textInput: IMKTextInput) -> NSRect? {
+        var actualRange = NSRange(location: NSNotFound, length: 0)
+        let markedRange = textInput.markedRange()
+        let selectedRange = textInput.selectedRange()
+        let queryRange: NSRange
+        if markedRange.location != NSNotFound {
+            queryRange = NSRange(location: markedRange.location, length: max(markedRange.length, 1))
+        } else if selectedRange.location != NSNotFound {
+            queryRange = NSRange(location: selectedRange.location, length: max(selectedRange.length, 1))
+        } else {
+            queryRange = NSRange(location: 0, length: max(composition.utf16.count, 1))
+        }
+        let rect = textInput.firstRect(forCharacterRange: queryRange, actualRange: &actualRange)
+
+        guard isUsableAnchorRect(rect) else {
+            return nil
         }
 
         return rect
+    }
+
+    private func isUsableAnchorRect(_ rect: NSRect) -> Bool {
+        rect.isEmpty == false
+            && rect.origin.x.isNaN == false
+            && rect.origin.y.isNaN == false
+            && abs(rect.origin.x) < 100_000
+            && abs(rect.origin.y) < 100_000
+    }
+
+    private func restoreOriginalCandidate() {
+        currentCandidates = [.original(text: composition)]
+        rebuildCandidateDisplayMap()
     }
 
     private func fallbackAnchorRect() -> NSRect {

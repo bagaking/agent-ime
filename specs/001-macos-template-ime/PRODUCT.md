@@ -64,6 +64,10 @@ When the user types pinyin, the candidate list should mix:
 - original typed text
 - matching prompt/template candidates
 
+Abbreviated pinyin input should work for common initial-letter forms such as
+`wm` and `ps`, using the bundled Rime schema rather than a separate
+hand-rolled converter.
+
 For pinyin-like input with Rime candidates, the first Rime candidate is the
 default space commit target. For non-pinyin English trigger input, the original
 typed text remains the default space commit target. Selecting a Rime candidate
@@ -92,6 +96,20 @@ The IME must work through macOS text input so the same templates can be used in 
 The first implementation may use a local JSON or TOML config file.
 
 A GUI editor can come later. The engine should not depend on the editor.
+
+Settings should eventually cover behavior that affects trust, privacy, or
+candidate density:
+
+- maximum visible Chinese candidates
+- prompt/template candidate visibility and ordering
+- template source location and reload behavior
+- memory and intent-cache enablement
+- memory retention scope and clear-cache controls
+- context sensing enablement, with per-source disclosure before use
+
+The default mode remains conservative: normal text input works first, prompt
+and memory features appear as explicit candidates, and committing a prompt
+requires choosing that candidate.
 
 ## Non-Goals For First Release
 
@@ -126,6 +144,7 @@ The first release candidate is acceptable when:
   candidate when Rime has candidates
 - typing `pingshen` offers normal Chinese candidates from Rime and the
   `review_zh` template candidate in the same candidate list
+- typing abbreviated pinyin such as `wm` offers normal Chinese candidates
 - template matching and expansion have deterministic Rust tests
 - a release package can be built reproducibly
 - installation and rollback are documented

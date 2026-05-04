@@ -11,7 +11,7 @@ use fs2::FileExt;
 
 mod rime;
 
-const RIME_INLINE_CANDIDATE_LIMIT: usize = 4;
+const RIME_INLINE_CANDIDATE_LIMIT: usize = 8;
 
 pub struct AgentImeEngine {
     inner: Engine,
@@ -486,7 +486,7 @@ fn looks_like_pinyin_input(input: &str) -> bool {
     lower
         .split(|character: char| !character.is_ascii_alphabetic())
         .filter(|segment| segment.len() >= 2)
-        .any(can_segment_as_pinyin)
+        .any(|segment| can_segment_as_pinyin(segment) || looks_like_pinyin_abbreviation(segment))
 }
 
 fn can_segment_as_pinyin(segment: &str) -> bool {
@@ -538,6 +538,37 @@ fn is_pinyin_syllable(value: &str) -> bool {
         "zui", "zun", "zuo",
     ];
     SYLLABLES.contains(&value)
+}
+
+fn looks_like_pinyin_abbreviation(segment: &str) -> bool {
+    if !(2..=6).contains(&segment.len()) {
+        return false;
+    }
+
+    segment.chars().all(|character| {
+        matches!(
+            character,
+            'b' | 'c'
+                | 'd'
+                | 'f'
+                | 'g'
+                | 'h'
+                | 'j'
+                | 'k'
+                | 'l'
+                | 'm'
+                | 'n'
+                | 'p'
+                | 'q'
+                | 'r'
+                | 's'
+                | 't'
+                | 'w'
+                | 'x'
+                | 'y'
+                | 'z'
+        )
+    })
 }
 
 fn load_usage_cache_for_query(path: &str) -> UsageCache {

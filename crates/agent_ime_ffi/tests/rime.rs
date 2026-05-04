@@ -139,6 +139,61 @@ fn input_candidates_mix_original_rime_and_template_candidates() {
 }
 
 #[test]
+fn input_candidates_support_pinyin_abbreviation() {
+    let temp_dir = tempfile::tempdir().expect("temp dir should be created");
+    let template_path =
+        CString::new("../../examples/templates.json").expect("path should not contain nul");
+    let usage_path = CString::new(
+        temp_dir
+            .path()
+            .join("usage.json")
+            .to_string_lossy()
+            .as_bytes(),
+    )
+    .expect("path should not contain nul");
+    let shared_data_dir =
+        CString::new("../../macos/AgentIME/Resources/rime").expect("path should not contain nul");
+    let rime_user_dir = rime_user_data_dir();
+    let engine = unsafe {
+        agent_ime_ffi::agent_ime_engine_load_from_all(
+            template_path.as_ptr(),
+            usage_path.as_ptr(),
+            shared_data_dir.as_ptr(),
+            rime_user_dir.as_ptr(),
+        )
+    };
+    assert!(!engine.is_null(), "{}", last_error());
+
+    let input = CString::new("wm").expect("input should not contain nul");
+    let raw =
+        unsafe { agent_ime_ffi::agent_ime_query_input_candidates_json(engine, input.as_ptr()) };
+    assert!(!raw.is_null(), "{}", last_error());
+    let json = unsafe { CStr::from_ptr(raw) }
+        .to_str()
+        .expect("candidate json should be utf-8")
+        .to_string();
+    unsafe {
+        agent_ime_ffi::agent_ime_string_free(raw);
+        agent_ime_ffi::agent_ime_engine_free(engine);
+    }
+
+    let candidates =
+        serde_json::from_str::<Vec<InputCandidatePayload>>(&json).expect("valid candidates");
+    assert!(
+        candidates
+            .iter()
+            .any(|candidate| matches!(candidate, InputCandidatePayload::Rime { text, .. } if !text.is_empty())),
+        "{json}"
+    );
+    assert!(
+        candidates
+            .iter()
+            .any(|candidate| matches!(candidate, InputCandidatePayload::Original { text } if text == "wm")),
+        "{json}"
+    );
+}
+
+#[test]
 fn english_template_trigger_keeps_original_first() {
     let temp_dir = tempfile::tempdir().expect("temp dir should be created");
     let template_path =

@@ -172,6 +172,27 @@ original composition first so plain space commits original text plus a space.
 Template candidates are never expanded by plain space; explicit candidate
 selection can expand template candidates.
 
+The candidate window is custom-drawn instead of using `IMKCandidates` so its
+height can follow the visible candidate count. It should anchor from
+`IMKTextInput` geometry, preferring `attributesForCharacterIndex` line
+rectangles and falling back to `firstRectForCharacterRange`; screen-center
+fallback is only for clients that do not expose usable geometry.
+
+Backspace should keep the active composition alive until it becomes empty. If
+Rime or template lookup temporarily returns no candidates for a partial
+composition, the host restores an original-text candidate rather than committing
+or cancelling the session.
+
+Rime query gating should admit both full pinyin and common initial-letter
+abbreviations such as `wm` and `ps`. Candidate count is a setting candidate:
+the current default is a conservative inline limit in the FFI layer, while a
+future settings model should move that value out of code.
+
+Settings should be modeled as product configuration, separate from template
+content and usage history. Prompt/template visibility, memory/intent-cache
+enablement, retention, and context sensing should be explicit settings because
+they affect trust and privacy.
+
 Release packaging must account for macOS signing and notarization for distribution outside local development.
 
 ## Source References Checked

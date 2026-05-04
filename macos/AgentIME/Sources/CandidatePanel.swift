@@ -65,6 +65,10 @@ final class CandidatePanel {
         panelView.selectedIndex = index
     }
 
+    func setWindowLevel(_ level: CGWindowLevel) {
+        panel.level = NSWindow.Level(rawValue: Int(level) + 1)
+    }
+
     func hide() {
         panel.orderOut(nil)
     }
