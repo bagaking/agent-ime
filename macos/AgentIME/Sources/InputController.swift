@@ -34,6 +34,7 @@ final class InputController: IMKInputController {
     // US keyboard virtual key codes for number-row keys 1 through 9.
     private static let numberSelectionKeyCodes = [18, 19, 20, 21, 23, 22, 26, 28, 25]
     private static let navigationKeyCodes: Set<Int> = [leftArrowKeyCode, rightArrowKeyCode, downArrowKeyCode, upArrowKeyCode]
+    private static let usesInlineMarkedText = false
 
     private var settings = InputSettings.loadDefault()
     private lazy var bridge = RustBridge.defaultBridge(settings: settings)
@@ -263,7 +264,7 @@ final class InputController: IMKInputController {
             return
         }
 
-        updateMarkedText(to: sender)
+        updateCandidatePanel(to: sender)
     }
 
     override func cancelComposition() {
@@ -534,7 +535,6 @@ final class InputController: IMKInputController {
         selectedCandidateIndex = nil
 
         if hasComposition {
-            updateMarkedText(to: sender)
             refreshCandidates()
             if currentCandidates.isEmpty {
                 restoreCompositionBarOnly()
@@ -718,6 +718,10 @@ final class InputController: IMKInputController {
     }
 
     private func updateMarkedText(to sender: Any!) {
+        guard Self.usesInlineMarkedText else {
+            return
+        }
+
         guard let client = sender as? IMKTextInput else {
             return
         }
@@ -730,6 +734,10 @@ final class InputController: IMKInputController {
     }
 
     private func clearMarkedText(to sender: Any!) {
+        guard Self.usesInlineMarkedText else {
+            return
+        }
+
         guard let client = sender as? IMKTextInput else {
             return
         }

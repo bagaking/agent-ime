@@ -58,7 +58,7 @@ Observed behavior:
 Working rule:
 
 - Backspace during composition must be consumed by the input method.
-- A non-empty composition after deletion must remain marked in the host and keep
+- A non-empty composition after deletion must remain in AgentIME state and keep
   the custom panel visible, even when there are no selectable candidates.
 - The composition bar is the fallback UI. It should not depend on Rime returning
   candidates.
@@ -71,8 +71,9 @@ Implementation notes:
 - A Backspace fix must not blindly delete in every callback path. If two
   callbacks can observe the same physical key, one path should consume the other
   or both should route through a single state transition.
-- Update marked text after changing `composition` and before hiding or
-  rebuilding candidate UI.
+- Prefer panel-owned preedit over host-owned marked text for hosts that commit
+  stale marked text during Backspace. The composition bar then becomes the
+  visible preedit surface, and the host receives text only on explicit commit.
 - If the candidate query returns no selectable results, call the composition-bar
   fallback instead of hiding the panel.
 
@@ -100,12 +101,17 @@ Working rule:
 - `currentCandidateDisplayItems` is only the visible selectable list.
 - The panel should show a composition bar whenever `composition` is non-empty,
   even if the selectable list is empty.
+- Host marked text is optional. If inline marked text causes stale partial input
+  to be committed by the host, disable inline marked text and keep the preedit in
+  the custom panel.
 
 Implementation notes:
 
 - Do not gate panel visibility only on selectable candidates.
 - Original text belongs in the fixed composition bar and Enter behavior, not as a
   numbered selectable candidate.
+- In panel-owned preedit mode, Backspace edits only `composition`; it must not
+  call `setMarkedText` as part of normal deletion.
 - Space should commit the default Rime candidate when one exists; the UI should
   make this visible with a `space` badge.
 
