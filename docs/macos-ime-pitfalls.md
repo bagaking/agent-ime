@@ -140,5 +140,50 @@ Implementation notes:
 
 - Special keys must be handled before generic text composition.
 - Function-key Unicode scalars must not be appended to `composition`.
-- Host app behavior differs, so validate in at least TextEdit and one non-Apple
-  app before treating an IMK change as stable.
+- Host app behavior differs, so validate TextEdit, one browser input field, one
+  terminal input field, one Electron app input field, and one password or Secure
+  Input field before treating an IMK change as stable.
+
+Validation:
+
+- Record whether each special key was handled through `handle(_:client:)`,
+  `inputText(_:key:modifiers:client:)`, or `didCommand(by:client:)`.
+- Validate plain Left/Right and Shift+Left/Right separately from
+  Command/Option/Control + Arrow. Modified arrows can be dispatched as selector
+  commands or host navigation shortcuts, so a fix for plain arrows does not
+  prove modified arrows are safe.
+- When a modified arrow is not explicitly supported by AgentIME, verify it is
+  either passed through to the host or deliberately consumed with documented
+  behavior. It must not append function-key characters to composition text.
+
+## Diagnostics Must Be Privacy-Aware
+
+Working rule:
+
+- Diagnostics are for key-routing and state-transition evidence, not text
+  capture.
+- Diagnostic logging should be off by default and easy to disable.
+- Disabling diagnostics should clear the in-memory buffer.
+- Secure Input, password fields, login windows, clipboard content, selected
+  text, and surrounding host text must never be logged.
+- Secure Input diagnostics are fail-closed: record only `secure_input=true`,
+  route name, and reset/pass-through result.
+
+Allowed diagnostic evidence:
+
+- normalized host category or bundle id outside Secure Input
+- Secure Input boolean
+- IMK route name
+- normalized key name and modifier flags
+- composition active/empty state, cursor index, and composition length
+- candidate count, selected index, page index, and visible limit
+- relevant non-secret settings snapshot
+
+Forbidden diagnostic evidence:
+
+- raw composition text
+- committed text
+- candidate body text
+- Prompt template body text
+- clipboard or selected host content
+- API keys, secrets, or absolute local filesystem paths

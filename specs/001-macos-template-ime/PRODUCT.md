@@ -127,14 +127,16 @@ The current file-based settings surface lives at:
 ```
 
 It controls visible candidate count, layout density, compatibility paging
-shortcuts, prompt candidate visibility, and usage-history enablement. The
-installer bundles a default `settings.json` for first launch. Fresh defaults
-keep Left/Right for composition cursor movement and use PageUp/PageDown for
-candidate paging; existing user settings can preserve older Left/Right paging
-behavior until changed.
+shortcuts, prompt candidate visibility, usage-history enablement, and redacted
+diagnostics. The installer bundles a default `settings.json` for first launch.
+Fresh defaults keep Left/Right for composition cursor movement and use
+PageUp/PageDown for candidate paging; existing user settings can preserve older
+Left/Right paging behavior until changed.
 
 The input method menu should expose `AgentIME 设置...` so these behavior
-settings can be changed without manually editing JSON.
+settings can be changed without manually editing JSON. When diagnostics are
+enabled, the menu can copy or clear a redacted route/state report for manual IMK
+validation.
 
 ## Non-Goals For First Release
 

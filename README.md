@@ -86,8 +86,8 @@ under `macos/AgentIME/Resources/rime`; OpenCC runtime data is bundled into the
 built app.
 Committed template ids are recorded in `usage.json` to lightly boost repeated
 intent choices without storing typed text or application content.
-Candidate density, compatibility paging shortcuts, prompt visibility, and usage
-history are loaded from
+Candidate density, compatibility paging shortcuts, prompt visibility, usage
+history, and redacted diagnostics are loaded from
 `~/Library/Application Support/AgentIME/settings.json`, with bundled defaults
 from `examples/settings.json`. Fresh defaults keep Left/Right for composition
 cursor movement and use PageUp/PageDown for candidate paging; existing user
@@ -96,6 +96,7 @@ Release details are in [docs/release.md](docs/release.md).
 
 ## Current Gaps
 
-- Manual IME validation in TextEdit and one non-Apple app is still required.
+- Manual IME validation is still required across TextEdit, browser, terminal,
+  Electron, and password or Secure Input fields.
 - Signed release packaging requires Apple Developer signing identities and a notarytool profile.
 - Context-aware recommendations and voice input are intentionally deferred.

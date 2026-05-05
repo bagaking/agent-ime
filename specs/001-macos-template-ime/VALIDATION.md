@@ -78,10 +78,16 @@ Required before release:
   list pages after five selectable candidates
 - set `"candidate_layout_density": "comfortable"`, restart AgentIME, and verify
   the candidate panel switches to the taller layout
+- open the settings window and verify labels fit without clipping, especially
+  the compatibility paging shortcut control
 - set `"prompt_candidates_enabled": false`, restart AgentIME, and verify
   template candidates are hidden while normal Rime candidates still appear
 - set `"usage_history_enabled": false`, restart AgentIME, commit a template,
   and verify no usage-history ranking or recording occurs
+- set `"diagnostics_enabled": true`, restart AgentIME, reproduce one special-key
+  route, and verify the menu can copy redacted diagnostics without raw
+  composition text, committed text, candidate text, surrounding host context, or
+  absolute local paths
 - verify candidate window height follows the number of visible candidates
   without a large empty tail
 - verify candidate window appears near the active text insertion point, not at
@@ -108,11 +114,16 @@ Required before release:
   remains visible
 - press arrow keys while composing and verify they move selection/cursor or pass
   through without adding arrow/function-key characters to composition text
+- verify plain Left/Right, Shift+Left/Right, and Command/Option/Control + Arrow
+  as separate cases; record whether each route is handled through
+  `handle(_:client:)`, `inputText(_:key:modifiers:client:)`, or
+  `didCommand(by:client:)`
 - commit candidate
 - verify expanded prompt text appears in TextEdit
 - commit one Chinese candidate twice and verify `usage.json` contains only
   template id, use count, and timestamp
-- test at least one non-Apple app
+- test TextEdit, one browser input field, one terminal input field, one Electron
+  app input field, and one password or Secure Input field
 - uninstall or rollback cleanly
 
 ## Release Checks
@@ -160,3 +171,38 @@ Intended foundation behavior:
 Backspace, Esc, Enter, and arrow-key fixes must be validated through both
 `handle(_:client:)` and `didCommand(by:client:)`, because macOS hosts can
 dispatch the same physical key through either path.
+
+## Privacy-Aware Diagnostics Evidence
+
+When reproducing IME routing bugs, collect only state and route evidence:
+
+- app category or bundle id outside Secure Input
+- Secure Input boolean
+- IMK entry point used for each special key
+- normalized key name and modifier flags
+- composition active/empty state, cursor index, and composition length
+- candidate count, page index, selected index, and visible limit
+- relevant settings snapshot, excluding secrets
+
+Do not collect raw composition text, committed text, candidate body text,
+Prompt template body text, clipboard content, selected host text, surrounding
+host context, API keys, passwords, Secure Input content, or absolute local
+paths.
+
+Minimum diagnostic replay before closing a key-routing bug:
+
+- TextEdit, browser, terminal, Electron, and password or Secure Input cases are
+  covered when the bug touches key routing or composition lifecycle.
+- Backspace, Esc, Enter, Space, PageUp/PageDown, plain Left/Right, and modified
+  Left/Right evidence recorded.
+- Record the route observed for each host and key. If a host never emits one of
+  `handle(_:client:)`, `inputText(_:key:modifiers:client:)`, or
+  `didCommand(by:client:)`, mark that route as not observed instead of claiming
+  it passed.
+- Settings-window smoke check recorded after changing visible labels or layout.
+- Result states state whether the key was consumed by AgentIME or passed through
+  to the host.
+- Secure Input diagnostics show only `secure_input=true`, route, and result.
+- Copying diagnostics writes the redacted report to the general pasteboard.
+- Diagnostics disabled again after the reproduction unless active follow-up
+  debugging still needs the in-memory route log.

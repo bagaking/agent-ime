@@ -283,6 +283,29 @@ composition bar cursor 渲染。成熟输入法还需要用真实 host 行为确
 - Prompt 设置：影响模板候选。
 - AI/隐私设置：涉及联网、上下文、Key、缓存。
 
+### P1: 隐私安全的诊断与手测证据
+
+输入法 bug 很依赖宿主 app 和 IMK 分发路径，下一步需要一个可复制的诊断工作流，而不是靠口述复现。
+
+诊断只应该采集工程证据：
+
+- host app 类别或 bundle id；Secure Input 下不记录 host identity。
+- Secure Input 是否开启。
+- 按键入口：`handle(_:client:)`、`inputText(_:key:modifiers:client:)`、`didCommand(by:client:)`。
+- 规范化按键名和 modifier flags。
+- composition 是否为空、cursor 位置、composition 长度。
+- 候选数量、当前页、当前高亮 index。
+- 相关设置快照，如候选数、密度、兼容翻页开关、诊断开关。
+
+当前实现用 `diagnostics_enabled` 显式打开诊断；默认关闭，只保留内存环形缓冲，菜单可复制或清空报告。开启后也不得记录：
+
+- 用户正在输入的原始 composition 文本。
+- 已提交文本、候选正文、Prompt template body。
+- 密码、Secure Input 内容、剪贴板、选中文本、宿主输入框上下文。
+- API Key、模型配置里的 secret、绝对本机路径。
+
+手测报告要能回答两个问题：某个物理键到底走了哪条 IMK 路径，以及状态转移后有没有误提交到宿主。尤其要覆盖 plain Left/Right、Shift+Left/Right、Command/Option/Control + Arrow，因为 modified arrow 可能不走普通字符路径。
+
 ### P1: 用户词库和学习能力
 
 主流输入法必须有自己的用户学习。
@@ -585,6 +608,8 @@ AI 排名不应该直接压过本地高置信候选。推荐默认排序：
 6. 调整 `Left/Right` 与翻页策略，并把它做成 setting。
 7. 打 dev pkg，按测试矩阵手测。
 8. 更新 `specs/001-macos-template-ime/VALIDATION.md` 和相关 docs。
+
+并行补一个诊断切片：先只做隐私安全的 route/state 证据和设置窗口 smoke checklist，不做录屏、全文日志、AI 上下文采集。这个切片的价值是把 Backspace、Esc、Enter、Space、plain/modified arrows 的宿主差异变成可审计证据。
 
 第二组任务再做配置面板和 Rime 设置。第三组任务做用户词库和学习。第四组任务才开始 Prompt 编辑器和 BYOK。
 
