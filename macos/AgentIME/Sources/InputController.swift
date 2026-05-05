@@ -477,7 +477,7 @@ final class InputController: IMKInputController {
             return false
         }
 
-        guard hasNoCommandModifiers(modifiers) else {
+        if modifiers.intersection([.command, .control, .option]).isEmpty == false {
             return true
         }
 
