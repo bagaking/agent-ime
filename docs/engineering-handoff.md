@@ -148,7 +148,7 @@ composition 是输入法状态的事实来源。候选列表只是当前 composi
 - Backspace 删除到仍非空时，不能退出候选编辑态。
 - Esc 取消 composition，不能继续把 Esc 传给宿主应用。
 
-用户最近反复卡住的问题就是这里：Backspace 在有 composition 时仍然会在某些路径退出候选态，或者把部分字母落到真实输入框。这个问题是 P0，需要继续追到底。
+用户最近反复卡住的问题就是这里：Backspace 在有 composition 时仍然会在某些路径退出候选态，或者把部分字母落到真实输入框。当前实现已引入统一 composition state 和 panel-owned cursor 来收敛这条路径，但仍必须按测试矩阵完成手测后才能把风险关闭。
 
 ### 3.3 Secure Input 和登录界面必须 pass-through
 
@@ -165,7 +165,7 @@ composition 是输入法状态的事实来源。候选列表只是当前 composi
 
 这里按优先级写，不按实现难度写。
 
-### P0: Backspace 仍需彻底修正
+### P0: Backspace 仍需手工矩阵验证
 
 用户当前仍观察到：在候选面板打开、composition 为 `shuru` 时，按 Backspace 会退出候选态，并把前几个字母直接落进真实输入框。
 
@@ -178,10 +178,11 @@ shur  + Backspace -> shu，候选面板仍然打开
 s     + Backspace -> 空 composition，候选面板关闭
 ```
 
-实现要求：
+当前实现要求：
 
 - 所有 Backspace 入口必须收敛到同一个状态转移函数。
 - 需要检查 `handle(_:client:)`、`inputText(_:key:modifiers:client:)`、`didCommand(by:client:)` 三条路径。
+- 对 Backspace、Esc、Enter、Left/Right 这类宿主可能分流的特殊键，`handle(_:client:)` 和 `didCommand(by:client:)` 都必须路由到同一套状态转移；不同 host 走任一路径时行为都要一致。
 - 只要 composition 非空，Backspace 必须被 IME 消费。
 - 删除应该按用户可感知字符处理，不能按 UTF-8 byte。
 - 删除后即使 Rime 没有候选，也要保留 composition bar。
@@ -198,14 +199,15 @@ s     + Backspace -> 空 composition，候选面板关闭
 
 建议先定一个明确默认：
 
+- `Backspace`：composition 非空时删除 cursor 前一个用户可感知字符并由 IME 消费；删除后仍非空则保持候选面板可见，删空才关闭。
+- `Esc`：取消 composition，不影响宿主，不继续传给宿主应用。
 - `Enter`：提交原文。
 - `Space`：提交当前高亮默认候选；如果没有候选，提交原文加空格。
 - 数字键：选择对应候选。
-- `Esc`：取消 composition，不影响宿主。
 - `PageUp/PageDown`：候选翻页。
-- `[`/`]` 或 `-`/`=`：可配置候选翻页。
+- `[`/`]`、`-`/`=`：候选翻页，作为 PageUp/PageDown 的轻量替代；具体启用组合应由配置控制。
 - `Up/Down`：移动高亮候选。
-- `Left/Right`：需要重新定产品策略。
+- `Left/Right`：默认移动 composition cursor，不做候选翻页。
 
 `Left/Right` 当前曾被设为翻页，但主流输入法里它也常用于 composition 内移动光标。建议下一阶段把这件事产品化：
 
@@ -215,11 +217,14 @@ s     + Backspace -> 空 composition，候选面板关闭
 
 这会让用户在输入中途改字更自然，也为后续完整编辑能力打基础。
 
-### P0: Composition 内光标编辑
+### P0: Composition 内光标编辑仍需手工矩阵验证
 
-现在 composition 基本是 append-only 加尾删。成熟输入法需要支持中间编辑。
+当前实现已支持 composition cursor、Left/Right 光标移动、中间插入、
+Backspace 删除 cursor 前字符、Forward Delete 删除 cursor 后字符，以及
+composition bar cursor 渲染。成熟输入法还需要用真实 host 行为确认这些状态
+转移在 TextEdit、浏览器、终端和 Electron app 中一致。
 
-要补的能力：
+已补的能力：
 
 - composition 内 cursor index。
 - `Left/Right` 移动 cursor。
@@ -318,6 +323,7 @@ s     + Backspace -> 空 composition，候选面板关闭
 
 - 抽出一个小的 composition state 模块，至少让 `InputController` 不再散落修改状态。
 - 所有特殊键走统一 reducer。
+- Backspace、Esc、Enter、Left/Right 的修复要同时覆盖 `handle(_:client:)` 和 `didCommand(by:client:)`，因为不同 host 可能分发到不同入口。
 - 明确哪些事件会 commit host text，哪些只更新 panel。
 - 给 Backspace、Esc、Enter、Space、Arrow 做状态机级测试或可执行手测脚本。
 

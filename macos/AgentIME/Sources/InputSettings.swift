@@ -17,7 +17,7 @@ struct InputSettings: Codable {
     init(
         visibleCandidateLimit: Int = 9,
         candidateLayoutDensity: CandidateLayoutDensity = .compact,
-        leftRightPagingEnabled: Bool = true,
+        leftRightPagingEnabled: Bool = false,
         promptCandidatesEnabled: Bool = true,
         usageHistoryEnabled: Bool = true
     ) {
@@ -127,7 +127,7 @@ private struct InputSettingsPayload: Codable {
         InputSettings(
             visibleCandidateLimit: visibleCandidateLimit ?? 9,
             candidateLayoutDensity: decodedLayoutDensity(loggingPrefix: loggingPrefix),
-            leftRightPagingEnabled: leftRightPagingEnabled ?? true,
+            leftRightPagingEnabled: leftRightPagingEnabled ?? false,
             promptCandidatesEnabled: promptCandidatesEnabled ?? true,
             usageHistoryEnabled: usageHistoryEnabled ?? true
         )

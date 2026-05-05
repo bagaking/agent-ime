@@ -111,7 +111,7 @@ If that file does not exist, the app falls back to the bundled
 {
   "visible_candidate_limit": 9,
   "candidate_layout_density": "compact",
-  "left_right_paging_enabled": true,
+  "left_right_paging_enabled": false,
   "prompt_candidates_enabled": true,
   "usage_history_enabled": true
 }
@@ -121,8 +121,11 @@ If that file does not exist, the app falls back to the bundled
   Values are clamped to `1...9` because number-row selection only has keys
   `1...9`.
 - `candidate_layout_density`: `compact` or `comfortable`.
-- `left_right_paging_enabled`: when enabled, left and right arrows page
-  candidates while composing.
+- `left_right_paging_enabled`: compatibility switch for candidate paging
+  shortcuts. When enabled, left and right arrows page candidates while composing,
+  and `[`/`]` plus `-`/`=` also page candidates. The default is disabled so
+  left and right arrows move the panel-owned composition cursor; PageUp/PageDown
+  still page candidates.
 - `prompt_candidates_enabled`: when disabled, configured prompt templates are
   hidden and AgentIME behaves like normal text/Rime input.
 - `usage_history_enabled`: when disabled, AgentIME does not read `usage.json`

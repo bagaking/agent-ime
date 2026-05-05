@@ -126,7 +126,10 @@ Validation:
 
 Working rule:
 
-- Left and Right page candidates while composing when paging is enabled.
+- Left and Right move the panel-owned composition cursor by default.
+- Left and Right page candidates only when the compatibility paging shortcut
+  setting is enabled.
+- PageUp and PageDown page candidates while composing.
 - Up and Down move candidate selection while composing.
 - Esc cancels composition without mutating the host field.
 - Enter commits the raw composition text.

@@ -195,9 +195,10 @@ height can follow the visible candidate count. It should anchor from
 rectangles and falling back to `firstRectForCharacterRange`; screen-center
 fallback is only for clients that do not expose usable geometry.
 
-Left and right arrows are owned by the IME while composing. They page through
-the selectable candidate list and must keep the candidate panel visible. Up and
-down arrows move selection inside the current page.
+Left and right arrows are owned by the IME while composing. By default they move
+the panel-owned composition cursor. A compatibility setting can restore
+left/right candidate paging, but PageUp/PageDown are the stable paging keys. Up
+and down arrows move selection inside the current page.
 
 Backspace should keep the active composition alive until it becomes empty. If
 Rime or template lookup temporarily returns no candidates for a partial

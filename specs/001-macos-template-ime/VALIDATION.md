@@ -58,11 +58,19 @@ Required before release:
 - type abbreviated pinyin such as `wm`
 - verify normal Chinese candidates from Rime appear
 - verify original text does not consume a candidate number
-- press left and right arrows while composing and verify the candidate panel
-  stays visible while the candidate list pages
+- press PageUp/PageDown while composing and verify the candidate panel stays
+  visible while the candidate list pages
+- with the default settings, press `[`/`]` and `-`/`=` while composing and verify
+  they are inserted as ordinary composition text rather than treated as paging
+  commands
+- set `"left_right_paging_enabled": true`, restart AgentIME, then press
+  `[`/`]` and `-`/`=` while composing and verify enabled paging shortcuts page
+  candidates without committing text
+- press Left/Right while composing and verify the composition cursor moves
+  within the preedit text and does not page candidates by default
 - verify pressing Backspace after candidates appear removes one composition
-  character, keeps marked text active, and does not commit partial text into the
-  host app
+  character before the cursor, keeps panel-owned preedit active, and does not
+  commit partial text into the host app
 - type `cs`, press Backspace once, and verify the composition stays active as
   `c` instead of being deleted twice or committed to the host app
 - create `~/Library/Application Support/AgentIME/settings.json` with
@@ -83,12 +91,23 @@ Required before release:
   `space` candidate is committed
 - press Esc while composing and verify the composition is cancelled without
   changing the underlying app selection or text
+- verify Backspace, Esc, Enter, and Left/Right behave the same in hosts that
+  dispatch through `handle(_:client:)` and hosts that dispatch through
+  `didCommand(by:client:)`
 - type `pingshen` again, select one normal Chinese candidate, and verify Chinese
   text is committed
-- type `pingshen`, press delete several times, and verify the marked text and
-  candidate window remain active until the composition becomes empty
-- press arrow keys while composing and verify they move selection or pass
-  through without adding arrow/function-key characters to the marked text
+- type `pingshen`, press Backspace several times, and verify panel-owned preedit
+  and the candidate window remain active until the composition becomes empty
+- type `pingshen`, move the composition cursor left twice, insert `g` in the
+  middle, and verify the full composition updates while the panel remains
+  visible
+- with the cursor in the middle of a composition, press Backspace and verify only
+  the character before the cursor is removed while the panel remains visible
+- with the cursor in the middle of a composition, press Delete/Forward Delete
+  and verify only the character after the cursor is removed while the panel
+  remains visible
+- press arrow keys while composing and verify they move selection/cursor or pass
+  through without adding arrow/function-key characters to composition text
 - commit candidate
 - verify expanded prompt text appears in TextEdit
 - commit one Chinese candidate twice and verify `usage.json` contains only
@@ -108,7 +127,7 @@ Required before public distribution:
 
 ## Current Verified Commands
 
-As of 2026-05-03:
+As of the IME foundation state-machine pass:
 
 ```bash
 cargo fmt --all -- --check
@@ -116,8 +135,28 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test
 ./scripts/build-macos-host.sh
 ./scripts/verify-app-bundle.sh target/macos/AgentIME.app
-./scripts/package-release.sh --dry-run --skip-build
+./scripts/package-dev.sh --skip-build
+git diff --check
 ```
 
 These commands pass locally. Manual IME validation and signed notarized release
 validation are still pending.
+
+## Key Handling Contracts
+
+Intended foundation behavior:
+
+- Backspace edits composition before the cursor and is consumed while composition
+  is non-empty.
+- Esc cancels composition without mutating host text or selection.
+- Enter commits the raw composition text.
+- Space commits the highlighted/default candidate; without candidates it commits
+  raw composition plus a space.
+- PageUp/PageDown page candidates.
+- Bracket/equal paging shortcuts (`[`/`]`, `-`/`=`) page candidates when enabled.
+- Left/Right move the composition cursor by default; candidate paging should use
+  PageUp/PageDown or bracket/equal shortcuts.
+
+Backspace, Esc, Enter, and arrow-key fixes must be validated through both
+`handle(_:client:)` and `didCommand(by:client:)`, because macOS hosts can
+dispatch the same physical key through either path.
