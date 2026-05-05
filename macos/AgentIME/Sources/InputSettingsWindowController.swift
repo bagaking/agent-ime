@@ -5,15 +5,20 @@ final class InputSettingsWindowController: NSWindowController {
 
     private let visibleLimitPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
     private let densityPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let leftRightPagingButton = NSButton(checkboxWithTitle: "启用左右键和符号键翻页", target: nil, action: nil)
+    private let leftRightPagingButton = NSButton(
+        checkboxWithTitle: "启用左右键和符号键翻页",
+        target: nil,
+        action: nil
+    )
     private let promptCandidatesButton = NSButton(checkboxWithTitle: "显示 prompt 候选", target: nil, action: nil)
     private let usageHistoryButton = NSButton(checkboxWithTitle: "启用使用记忆", target: nil, action: nil)
+    private let diagnosticsButton = NSButton(checkboxWithTitle: "启用诊断记录", target: nil, action: nil)
     private let statusLabel = NSTextField(labelWithString: "")
     private var onSave: ((InputSettings) -> Void)?
 
     private init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 420, height: 280),
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 306),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -56,7 +61,11 @@ final class InputSettingsWindowController: NSWindowController {
         saveButton.bezelStyle = .rounded
         let reloadButton = NSButton(title: "重新加载", target: self, action: #selector(reloadSettings(_:)))
         reloadButton.bezelStyle = .rounded
-        let revealButton = NSButton(title: "显示配置文件", target: self, action: #selector(revealSettingsFile(_:)))
+        let revealButton = NSButton(
+            title: "显示配置文件",
+            target: self,
+            action: #selector(revealSettingsFile(_:))
+        )
         revealButton.bezelStyle = .rounded
 
         [
@@ -67,6 +76,7 @@ final class InputSettingsWindowController: NSWindowController {
             leftRightPagingButton,
             promptCandidatesButton,
             usageHistoryButton,
+            diagnosticsButton,
             statusLabel,
             saveButton,
             reloadButton,
@@ -95,6 +105,8 @@ final class InputSettingsWindowController: NSWindowController {
             promptCandidatesButton.topAnchor.constraint(equalTo: leftRightPagingButton.bottomAnchor, constant: 12),
             usageHistoryButton.leadingAnchor.constraint(equalTo: visibleLimitLabel.leadingAnchor),
             usageHistoryButton.topAnchor.constraint(equalTo: promptCandidatesButton.bottomAnchor, constant: 12),
+            diagnosticsButton.leadingAnchor.constraint(equalTo: visibleLimitLabel.leadingAnchor),
+            diagnosticsButton.topAnchor.constraint(equalTo: usageHistoryButton.bottomAnchor, constant: 12),
 
             statusLabel.leadingAnchor.constraint(equalTo: visibleLimitLabel.leadingAnchor),
             statusLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
@@ -116,6 +128,7 @@ final class InputSettingsWindowController: NSWindowController {
         leftRightPagingButton.state = settings.leftRightPagingEnabled ? .on : .off
         promptCandidatesButton.state = settings.promptCandidatesEnabled ? .on : .off
         usageHistoryButton.state = settings.usageHistoryEnabled ? .on : .off
+        diagnosticsButton.state = settings.diagnosticsEnabled ? .on : .off
         updateStatus()
     }
 
@@ -125,7 +138,8 @@ final class InputSettingsWindowController: NSWindowController {
             candidateLayoutDensity: densityPopUp.indexOfSelectedItem == 0 ? .compact : .comfortable,
             leftRightPagingEnabled: leftRightPagingButton.state == .on,
             promptCandidatesEnabled: promptCandidatesButton.state == .on,
-            usageHistoryEnabled: usageHistoryButton.state == .on
+            usageHistoryEnabled: usageHistoryButton.state == .on,
+            diagnosticsEnabled: diagnosticsButton.state == .on
         )
     }
 

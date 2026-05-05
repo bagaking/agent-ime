@@ -39,12 +39,18 @@ final class InputController: IMKInputController {
     private static let pageDownKeyCode = 121
     // US keyboard virtual key codes for number-row keys 1 through 9.
     private static let numberSelectionKeyCodes = [18, 19, 20, 21, 23, 22, 26, 28, 25]
-    private static let navigationKeyCodes: Set<Int> = [leftArrowKeyCode, rightArrowKeyCode, downArrowKeyCode, upArrowKeyCode]
+    private static let navigationKeyCodes: Set<Int> = [
+        leftArrowKeyCode,
+        rightArrowKeyCode,
+        downArrowKeyCode,
+        upArrowKeyCode,
+    ]
     private static let usesInlineMarkedText = false
 
     private var settings = InputSettings.loadDefault()
     private lazy var bridge = RustBridge.defaultBridge(settings: settings)
     private lazy var candidatePanel = CandidatePanel(layoutDensity: settings.candidateLayoutDensity)
+    private lazy var diagnostics = InputDiagnostics(isEnabled: settings.diagnosticsEnabled)
 
     private var compositionState = CompositionState()
     private var currentCandidates: [InputCandidate] = []
@@ -63,8 +69,54 @@ final class InputController: IMKInputController {
         compositionState.text
     }
 
+    private var diagnosticState: InputDiagnostics.State {
+        InputDiagnostics.State(
+            hasComposition: hasComposition,
+            compositionLength: composition.count,
+            cursorOffset: compositionState.cursorOffset,
+            secureInputActive: isSecureInputActive,
+            hostBundleIdentifier: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+            candidateCount: currentCandidates.count,
+            visibleCandidateCount: visibleCandidates.count,
+            selectedCandidateIndex: selectedCandidateIndex,
+            defaultCommitIndex: defaultCommitIndex,
+            candidatePageStart: candidatePageStart
+        )
+    }
+
+    private var secureInputDiagnosticState: InputDiagnostics.State {
+        InputDiagnostics.State(
+            hasComposition: false,
+            compositionLength: 0,
+            cursorOffset: 0,
+            secureInputActive: true,
+            hostBundleIdentifier: nil,
+            candidateCount: 0,
+            visibleCandidateCount: 0,
+            selectedCandidateIndex: nil,
+            defaultCommitIndex: nil,
+            candidatePageStart: 0
+        )
+    }
+
     override func inputText(_ string: String!, key keyCode: Int, modifiers flags: Int, client sender: Any!) -> Bool {
+        handleInputText(string, key: keyCode, modifiers: flags, client: sender, route: .inputText)
+    }
+
+    private func handleInputText(
+        _ string: String!,
+        key keyCode: Int,
+        modifiers flags: Int,
+        client sender: Any!,
+        route: InputDiagnostics.Route
+    ) -> Bool {
         if isSecureInputActive {
+            diagnostics.record(
+                .secureInputReset,
+                result: .observed,
+                route: route,
+                state: secureInputDiagnosticState
+            )
             resetForSecureInput(to: sender)
             return false
         }
@@ -74,6 +126,14 @@ final class InputController: IMKInputController {
         }
 
         if let selectionIndex = candidateSelectionIndex(for: keyCode) {
+            diagnostics.record(
+                .numberSelectionRequested,
+                result: .observed,
+                route: route,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                state: diagnosticState,
+                detail: .selectionIndex(selectionIndex)
+            )
             return commitVisibleCandidate(atDisplayIndex: selectionIndex, to: sender)
         }
 
@@ -81,11 +141,28 @@ final class InputController: IMKInputController {
             guard hasComposition else {
                 return false
             }
+            diagnostics.record(
+                .originalCommitted,
+                result: .observed,
+                route: route,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                state: diagnosticState
+            )
             markCurrentKeyEvent(.commitOriginal)
             return commitOriginalText(to: sender)
         }
 
         if string == " " {
+            guard hasComposition else {
+                return false
+            }
+            diagnostics.record(
+                .candidateCommitted,
+                result: .observed,
+                route: route,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                state: diagnosticState
+            )
             return commitSpace(to: sender)
         }
 
@@ -93,6 +170,13 @@ final class InputController: IMKInputController {
             guard hasComposition else {
                 return false
             }
+            diagnostics.record(
+                .compositionCanceled,
+                result: .observed,
+                route: route,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                state: diagnosticState
+            )
             markCurrentKeyEvent(.cancel)
             return discardComposition(to: sender)
         }
@@ -101,6 +185,13 @@ final class InputController: IMKInputController {
             guard hasComposition else {
                 return false
             }
+            diagnostics.record(
+                .compositionDeleteBackward,
+                result: .observed,
+                route: route,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                state: diagnosticState
+            )
             markCurrentKeyEvent(.deleteBackward)
             return deleteBackward(to: sender)
         }
@@ -109,15 +200,22 @@ final class InputController: IMKInputController {
             guard hasComposition else {
                 return false
             }
+            diagnostics.record(
+                .compositionDeleteForward,
+                result: .observed,
+                route: route,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                state: diagnosticState
+            )
             markCurrentKeyEvent(.deleteForward)
             return deleteForward(to: sender)
         }
 
-        if handleNavigationIfNeeded(keyCode: keyCode, modifiers: flags, sender: sender) {
+        if handleNavigationIfNeeded(keyCode: keyCode, modifiers: flags, sender: sender, route: route) {
             return true
         }
 
-        if pageCandidatesByTextShortcut(string, modifiers: flags, sender: sender) {
+        if pageCandidatesByTextShortcut(string, modifiers: flags, sender: sender, route: route) {
             return true
         }
 
@@ -135,6 +233,13 @@ final class InputController: IMKInputController {
         compositionState.insert(string)
         resetCandidateNavigationAfterCompositionEdit()
         updateCompositionState(to: sender)
+        diagnostics.record(
+            .compositionInserted,
+            result: .handled,
+            route: route,
+            key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+            state: diagnosticState
+        )
         return true
     }
 
@@ -144,6 +249,12 @@ final class InputController: IMKInputController {
         }
 
         if isSecureInputActive {
+            diagnostics.record(
+                .secureInputReset,
+                result: .observed,
+                route: .handle,
+                state: secureInputDiagnosticState
+            )
             resetForSecureInput(to: sender)
             return false
         }
@@ -151,21 +262,59 @@ final class InputController: IMKInputController {
         if hasComposition {
             switch Int(event.keyCode) {
             case Self.deleteKeyCode:
+                diagnostics.record(
+                    .compositionDeleteBackward,
+                    result: .observed,
+                    route: .handle,
+                    key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                    state: diagnosticState
+                )
                 markHandledKeyEvent(.deleteBackward, event: event)
                 return deleteBackward(to: sender)
             case Self.forwardDeleteKeyCode:
+                diagnostics.record(
+                    .compositionDeleteForward,
+                    result: .observed,
+                    route: .handle,
+                    key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                    state: diagnosticState
+                )
                 markHandledKeyEvent(.deleteForward, event: event)
                 return deleteForward(to: sender)
             case Self.rightArrowKeyCode:
+                diagnostics.record(
+                    .compositionCursorMoved,
+                    result: .observed,
+                    route: .handle,
+                    key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                    state: diagnosticState,
+                    detail: .movement(.forward)
+                )
                 markHandledKeyEvent(.moveRight, event: event)
                 return moveHorizontally(delta: 1, modifiers: event.modifierFlags, sender: sender)
             case Self.leftArrowKeyCode:
+                diagnostics.record(
+                    .compositionCursorMoved,
+                    result: .observed,
+                    route: .handle,
+                    key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                    state: diagnosticState,
+                    detail: .movement(.backward)
+                )
                 markHandledKeyEvent(.moveLeft, event: event)
                 return moveHorizontally(delta: -1, modifiers: event.modifierFlags, sender: sender)
             case Self.downArrowKeyCode:
                 guard visibleCandidates.isEmpty == false else {
                     return true
                 }
+                diagnostics.record(
+                    .candidateSelectionChanged,
+                    result: .observed,
+                    route: .handle,
+                    key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                    state: diagnosticState,
+                    detail: .movement(.forward)
+                )
                 markHandledKeyEvent(.moveDown, event: event)
                 moveSelection(delta: 1)
                 return true
@@ -173,15 +322,39 @@ final class InputController: IMKInputController {
                 guard visibleCandidates.isEmpty == false else {
                     return true
                 }
+                diagnostics.record(
+                    .candidateSelectionChanged,
+                    result: .observed,
+                    route: .handle,
+                    key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                    state: diagnosticState,
+                    detail: .movement(.backward)
+                )
                 markHandledKeyEvent(.moveUp, event: event)
                 moveSelection(delta: -1)
                 return true
             case Self.pageDownKeyCode:
+                diagnostics.record(
+                    .candidatePageChanged,
+                    result: .observed,
+                    route: .handle,
+                    key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                    state: diagnosticState,
+                    detail: .movement(.forward)
+                )
                 markHandledKeyEvent(.pageDown, event: event)
                 pageCandidates(delta: 1)
                 updateCandidatePanel(to: sender)
                 return true
             case Self.pageUpKeyCode:
+                diagnostics.record(
+                    .candidatePageChanged,
+                    result: .observed,
+                    route: .handle,
+                    key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                    state: diagnosticState,
+                    detail: .movement(.backward)
+                )
                 markHandledKeyEvent(.pageUp, event: event)
                 pageCandidates(delta: -1)
                 updateCandidatePanel(to: sender)
@@ -196,20 +369,35 @@ final class InputController: IMKInputController {
         }
 
         if hasComposition, Self.enterCharacters.contains(string) {
+            diagnostics.record(
+                .originalCommitted,
+                result: .observed,
+                route: .handle,
+                key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                state: diagnosticState
+            )
             markHandledKeyEvent(.commitOriginal, event: event)
             return commitOriginalText(to: sender)
         }
 
         if hasComposition, string == Self.escapeCharacter {
+            diagnostics.record(
+                .compositionCanceled,
+                result: .observed,
+                route: .handle,
+                key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                state: diagnosticState
+            )
             markHandledKeyEvent(.cancel, event: event)
             return discardComposition(to: sender)
         }
 
-        return inputText(
+        return handleInputText(
             string,
             key: Int(event.keyCode),
             modifiers: Int(event.modifierFlags.rawValue),
-            client: sender
+            client: sender,
+            route: .handle
         )
     }
 
@@ -223,6 +411,12 @@ final class InputController: IMKInputController {
 
     override func didCommand(by aSelector: Selector!, client sender: Any!) -> Bool {
         if isSecureInputActive {
+            diagnostics.record(
+                .secureInputReset,
+                result: .observed,
+                route: .didCommand,
+                state: secureInputDiagnosticState
+            )
             resetForSecureInput(to: sender)
             return false
         }
@@ -233,22 +427,50 @@ final class InputController: IMKInputController {
             if consumeDuplicateCommand(.commitOriginal) {
                 return true
             }
+            diagnostics.record(
+                .originalCommitted,
+                result: .observed,
+                route: .didCommand,
+                key: diagnosticKeyDescriptorForCurrentEvent(),
+                state: diagnosticState
+            )
             return commitOriginalText(to: sender)
         case #selector(NSResponder.deleteBackward(_:)):
             if consumeDuplicateCommand(.deleteBackward) {
                 return true
             }
+            diagnostics.record(
+                .compositionDeleteBackward,
+                result: .observed,
+                route: .didCommand,
+                key: diagnosticKeyDescriptorForCurrentEvent(),
+                state: diagnosticState
+            )
             return deleteBackward(to: sender)
         case #selector(NSResponder.deleteForward(_:)):
             if consumeDuplicateCommand(.deleteForward) {
                 return true
             }
+            diagnostics.record(
+                .compositionDeleteForward,
+                result: .observed,
+                route: .didCommand,
+                key: diagnosticKeyDescriptorForCurrentEvent(),
+                state: diagnosticState
+            )
             return deleteForward(to: sender)
         case #selector(NSResponder.cancelOperation(_:)),
             Self.cancelSelector:
             if consumeDuplicateCommand(.cancel) {
                 return true
             }
+            diagnostics.record(
+                .compositionCanceled,
+                result: .observed,
+                route: .didCommand,
+                key: diagnosticKeyDescriptorForCurrentEvent(),
+                state: diagnosticState
+            )
             return discardComposition(to: sender)
         case #selector(NSResponder.moveDown(_:)):
             if consumeDuplicateCommand(.moveDown) {
@@ -264,12 +486,28 @@ final class InputController: IMKInputController {
             if consumeDuplicateCommand(.moveRight) {
                 return true
             }
-            return moveHorizontally(delta: 1, modifiers: [], sender: sender)
+            diagnostics.record(
+                .compositionCursorMoved,
+                result: .observed,
+                route: .didCommand,
+                key: diagnosticKeyDescriptorForCurrentEvent(),
+                state: diagnosticState,
+                detail: .movement(.forward)
+            )
+            return moveHorizontally(delta: 1, modifiers: modifierFlagsForCurrentEvent(), sender: sender)
         case #selector(NSResponder.moveLeft(_:)):
             if consumeDuplicateCommand(.moveLeft) {
                 return true
             }
-            return moveHorizontally(delta: -1, modifiers: [], sender: sender)
+            diagnostics.record(
+                .compositionCursorMoved,
+                result: .observed,
+                route: .didCommand,
+                key: diagnosticKeyDescriptorForCurrentEvent(),
+                state: diagnosticState,
+                detail: .movement(.backward)
+            )
+            return moveHorizontally(delta: -1, modifiers: modifierFlagsForCurrentEvent(), sender: sender)
         case #selector(NSResponder.pageDown(_:)):
             if consumeDuplicateCommand(.pageDown) {
                 return true
@@ -323,6 +561,7 @@ final class InputController: IMKInputController {
 
     override func activateServer(_ sender: Any!) {
         resetSession()
+        diagnostics.record(.serverActivated, route: .lifecycle, state: diagnosticState)
     }
 
     override func deactivateServer(_ sender: Any!) {
@@ -331,6 +570,7 @@ final class InputController: IMKInputController {
         } else {
             resetSession()
         }
+        diagnostics.record(.serverDeactivated, route: .lifecycle, state: diagnosticState)
     }
 
     override func candidates(_ sender: Any!) -> [Any]! {
@@ -368,6 +608,24 @@ final class InputController: IMKInputController {
         )
         settingsItem.target = self
         menu.addItem(settingsItem)
+
+        let copyDiagnosticsItem = NSMenuItem(
+            title: "复制诊断信息",
+            action: #selector(copyDiagnostics(_:)),
+            keyEquivalent: ""
+        )
+        copyDiagnosticsItem.target = self
+        copyDiagnosticsItem.isEnabled = settings.diagnosticsEnabled
+        menu.addItem(copyDiagnosticsItem)
+
+        let clearDiagnosticsItem = NSMenuItem(
+            title: "清空诊断信息",
+            action: #selector(clearDiagnostics(_:)),
+            keyEquivalent: ""
+        )
+        clearDiagnosticsItem.target = self
+        clearDiagnosticsItem.isEnabled = settings.diagnosticsEnabled
+        menu.addItem(clearDiagnosticsItem)
         return menu
     }
 
@@ -377,12 +635,31 @@ final class InputController: IMKInputController {
         }
     }
 
+    @objc private func copyDiagnostics(_ sender: Any!) {
+        let didCopy = diagnostics.copyReportToPasteboard()
+        diagnostics.record(
+            .diagnosticsCopied,
+            result: didCopy ? .handled : .failed,
+            route: .menu,
+            state: diagnosticState
+        )
+        if didCopy == false {
+            NSSound.beep()
+        }
+    }
+
+    @objc private func clearDiagnostics(_ sender: Any!) {
+        diagnostics.clear()
+        diagnostics.record(.diagnosticsCleared, result: .handled, route: .menu, state: diagnosticState)
+    }
+
     override func inputControllerWillClose() {
         if hasComposition {
             _ = commitOriginalText(to: client())
         } else {
             resetSession()
         }
+        diagnostics.record(.controllerClosed, route: .lifecycle, state: diagnosticState)
     }
 
     private func shouldCompose(_ string: String, modifiers flags: Int) -> Bool {
@@ -396,24 +673,46 @@ final class InputController: IMKInputController {
 
     private func applySettings(_ newSettings: InputSettings) {
         settings = newSettings
+        diagnostics.isEnabled = settings.diagnosticsEnabled
+        if settings.diagnosticsEnabled == false {
+            diagnostics.clear()
+        }
         bridge = RustBridge.defaultBridge(settings: settings)
         candidatePanel.hide()
         candidatePanel = CandidatePanel(layoutDensity: settings.candidateLayoutDensity)
         if hasComposition {
             updateCompositionState(to: client())
         }
+        diagnostics.record(
+            .settingsApplied,
+            state: diagnosticState,
+            detail: .settings(InputDiagnostics.SettingsSnapshot(settings: newSettings))
+        )
     }
 
-    private func handleNavigationIfNeeded(keyCode: Int, modifiers flags: Int, sender: Any!) -> Bool {
+    private func handleNavigationIfNeeded(
+        keyCode: Int,
+        modifiers flags: Int,
+        sender: Any!,
+        route: InputDiagnostics.Route
+    ) -> Bool {
         guard hasComposition else {
             return false
         }
 
+        let key = diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags)
         switch keyCode {
         case Self.downArrowKeyCode:
             guard visibleCandidates.isEmpty == false else {
                 return true
             }
+            diagnostics.record(
+                .candidateSelectionChanged,
+                result: .observed,
+                route: route,
+                key: key,
+                state: diagnosticState
+            )
             markCurrentKeyEvent(.moveDown)
             moveSelection(delta: 1)
             return true
@@ -421,21 +720,56 @@ final class InputController: IMKInputController {
             guard visibleCandidates.isEmpty == false else {
                 return true
             }
+            diagnostics.record(
+                .candidateSelectionChanged,
+                result: .observed,
+                route: route,
+                key: key,
+                state: diagnosticState
+            )
             markCurrentKeyEvent(.moveUp)
             moveSelection(delta: -1)
             return true
         case Self.rightArrowKeyCode:
+            diagnostics.record(
+                .compositionCursorMoved,
+                result: .observed,
+                route: route,
+                key: key,
+                state: diagnosticState
+            )
             markCurrentKeyEvent(.moveRight)
             return moveHorizontally(delta: 1, modifiers: NSEvent.ModifierFlags(rawValue: UInt(flags)), sender: sender)
         case Self.leftArrowKeyCode:
+            diagnostics.record(
+                .compositionCursorMoved,
+                result: .observed,
+                route: route,
+                key: key,
+                state: diagnosticState
+            )
             markCurrentKeyEvent(.moveLeft)
             return moveHorizontally(delta: -1, modifiers: NSEvent.ModifierFlags(rawValue: UInt(flags)), sender: sender)
         case Self.pageDownKeyCode:
+            diagnostics.record(
+                .candidatePageChanged,
+                result: .observed,
+                route: route,
+                key: key,
+                state: diagnosticState
+            )
             markCurrentKeyEvent(.pageDown)
             pageCandidates(delta: 1)
             updateCandidatePanel(to: sender)
             return true
         case Self.pageUpKeyCode:
+            diagnostics.record(
+                .candidatePageChanged,
+                result: .observed,
+                route: route,
+                key: key,
+                state: diagnosticState
+            )
             markCurrentKeyEvent(.pageUp)
             pageCandidates(delta: -1)
             updateCandidatePanel(to: sender)
@@ -453,11 +787,50 @@ final class InputController: IMKInputController {
         return modifiers.intersection([.command, .control, .option, .shift]).isEmpty
     }
 
+    private func diagnosticKeyDescriptor(keyCode: Int, modifiers flags: Int) -> InputDiagnostics.KeyDescriptor {
+        diagnosticKeyDescriptor(
+            keyCode: keyCode,
+            modifiers: NSEvent.ModifierFlags(rawValue: UInt(flags))
+        )
+    }
+
+    private func diagnosticKeyDescriptor(
+        keyCode: Int,
+        modifiers: NSEvent.ModifierFlags
+    ) -> InputDiagnostics.KeyDescriptor {
+        InputDiagnostics.keyDescriptor(keyCode: keyCode, modifiers: modifiers)
+    }
+
+    private func diagnosticKeyDescriptorForCurrentEvent() -> InputDiagnostics.KeyDescriptor? {
+        guard let event = NSApp.currentEvent else {
+            return nil
+        }
+        return diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags)
+    }
+
+    private func diagnosticStateIfEnabled() -> InputDiagnostics.State? {
+        guard diagnostics.isEnabled else {
+            return nil
+        }
+        return diagnosticState
+    }
+
+    private func modifierFlagsForCurrentEvent() -> NSEvent.ModifierFlags {
+        NSApp.currentEvent?.modifierFlags ?? []
+    }
+
     private func moveSelectionByCommand(delta: Int) -> Bool {
         guard hasComposition, visibleCandidates.isEmpty == false else {
             return false
         }
 
+        diagnostics.record(
+            .candidateSelectionChanged,
+            result: .observed,
+            route: .didCommand,
+            state: diagnosticState,
+            detail: .movement(InputDiagnostics.Direction(delta: delta))
+        )
         moveSelection(delta: delta)
         return true
     }
@@ -467,6 +840,13 @@ final class InputController: IMKInputController {
             return false
         }
 
+        diagnostics.record(
+            .candidatePageChanged,
+            result: .observed,
+            route: .didCommand,
+            state: diagnosticState,
+            detail: .movement(InputDiagnostics.Direction(delta: delta))
+        )
         pageCandidates(delta: delta)
         updateCandidatePanel(to: sender)
         return true
@@ -478,6 +858,16 @@ final class InputController: IMKInputController {
         }
 
         if modifiers.intersection([.command, .control, .option]).isEmpty == false {
+            diagnostics.record(
+                .horizontalMoveBlockedByModifier,
+                result: .ignored,
+                key: diagnosticKeyDescriptor(
+                    keyCode: delta < 0 ? Self.leftArrowKeyCode : Self.rightArrowKeyCode,
+                    modifiers: modifiers
+                ),
+                state: diagnosticState,
+                detail: .movement(InputDiagnostics.Direction(delta: delta))
+            )
             return true
         }
 
@@ -485,25 +875,50 @@ final class InputController: IMKInputController {
             pageCandidates(delta: delta)
         } else {
             _ = compositionState.moveCursor(delta: delta)
+            diagnostics.record(
+                .compositionCursorMoved,
+                result: .handled,
+                key: diagnosticKeyDescriptor(
+                    keyCode: delta < 0 ? Self.leftArrowKeyCode : Self.rightArrowKeyCode,
+                    modifiers: modifiers
+                ),
+                state: diagnosticState,
+                detail: .movement(InputDiagnostics.Direction(delta: delta))
+            )
         }
         updateCandidatePanel(to: sender)
         return true
     }
 
-    private func pageCandidatesByTextShortcut(_ string: String, modifiers flags: Int, sender: Any!) -> Bool {
+    private func pageCandidatesByTextShortcut(
+        _ string: String,
+        modifiers flags: Int,
+        sender: Any!,
+        route: InputDiagnostics.Route
+    ) -> Bool {
         guard hasComposition, settings.leftRightPagingEnabled, hasNoCommandModifiers(flags) else {
             return false
         }
 
+        let delta: Int
         switch string {
         case "]", "=":
-            pageCandidates(delta: 1)
+            delta = 1
         case "[", "-":
-            pageCandidates(delta: -1)
+            delta = -1
         default:
             return false
         }
 
+        diagnostics.record(
+            .candidatePageChanged,
+            result: .observed,
+            route: route,
+            key: diagnosticKeyDescriptorForCurrentEvent(),
+            state: diagnosticState,
+            detail: .movement(InputDiagnostics.Direction(delta: delta))
+        )
+        pageCandidates(delta: delta)
         updateCandidatePanel(to: sender)
         return true
     }
@@ -511,6 +926,7 @@ final class InputController: IMKInputController {
     private func moveSelection(delta: Int) {
         guard visibleCandidates.isEmpty == false else {
             selectedCandidateIndex = nil
+            diagnostics.record(.candidateSelectionChanged, result: .ignored, state: diagnosticState)
             return
         }
 
@@ -518,6 +934,12 @@ final class InputController: IMKInputController {
             selectedCandidateIndex = delta > 0 ? 0 : visibleCandidates.count - 1
             defaultCommitIndex = nil
             candidatePanel.setSelectedIndex(selectedCandidateIndex)
+            diagnostics.record(
+                .candidateSelectionChanged,
+                result: .handled,
+                state: diagnosticState,
+                detail: .selectionIndex(selectedCandidateIndex ?? -1)
+            )
             return
         }
 
@@ -525,6 +947,12 @@ final class InputController: IMKInputController {
         selectedCandidateIndex = (currentIndex + delta + visibleCandidates.count) % visibleCandidates.count
         defaultCommitIndex = nil
         candidatePanel.setSelectedIndex(selectedCandidateIndex)
+        diagnostics.record(
+            .candidateSelectionChanged,
+            result: .handled,
+            state: diagnosticState,
+            detail: .selectionIndex(selectedCandidateIndex ?? -1)
+        )
     }
 
     private func pageCandidates(delta: Int) {
@@ -548,6 +976,12 @@ final class InputController: IMKInputController {
         candidatePageStart = nextPage * settings.visibleCandidateLimit
         selectedCandidateIndex = nil
         rebuildCandidateDisplayMap()
+        diagnostics.record(
+            .candidatePageChanged,
+            result: .handled,
+            state: diagnosticState,
+            detail: .movement(InputDiagnostics.Direction(delta: delta))
+        )
     }
 
     private func isNonComposingKey(_ string: String, keyCode: Int) -> Bool {
@@ -571,6 +1005,7 @@ final class InputController: IMKInputController {
 
         clearMarkedText(to: sender)
         resetSession()
+        diagnostics.record(.secureInputReset, result: .handled, state: secureInputDiagnosticState)
     }
 
     private func markCurrentKeyEvent(_ command: HandledKeyCommand) {
@@ -598,13 +1033,41 @@ final class InputController: IMKInputController {
 
         self.lastHandledKeyEvent = nil
         guard lastHandledKeyEvent.command == command else {
+            diagnostics.record(
+                .duplicateCommandRejected,
+                result: .ignored,
+                route: .didCommand,
+                key: diagnosticKeyDescriptorForCurrentEvent(),
+                state: diagnosticState
+            )
             return false
         }
 
-        return lastHandledKeyEvent.eventNumber == currentEvent.eventNumber
+        let didConsume = lastHandledKeyEvent.eventNumber == currentEvent.eventNumber
             || abs(lastHandledKeyEvent.timestamp - currentEvent.timestamp) < 0.001
             || (lastHandledKeyEvent.keyCode == currentEvent.keyCode
                 && abs(lastHandledKeyEvent.timestamp - currentEvent.timestamp) < 0.02)
+        if didConsume {
+            diagnostics.record(
+                .duplicateCommandConsumed,
+                result: .handled,
+                route: .didCommand,
+                key: diagnosticKeyDescriptor(
+                    keyCode: Int(currentEvent.keyCode),
+                    modifiers: currentEvent.modifierFlags
+                ),
+                state: diagnosticState
+            )
+        } else {
+            diagnostics.record(
+                .duplicateCommandRejected,
+                result: .ignored,
+                route: .didCommand,
+                key: diagnosticKeyDescriptorForCurrentEvent(),
+                state: diagnosticState
+            )
+        }
+        return didConsume
     }
 
     private func deleteBackward(to sender: Any!) -> Bool {
@@ -613,6 +1076,7 @@ final class InputController: IMKInputController {
         }
 
         guard compositionState.deleteBackward() else {
+            diagnostics.record(.compositionDeleteBackward, result: .ignored, state: diagnosticState)
             return true
         }
 
@@ -630,6 +1094,7 @@ final class InputController: IMKInputController {
             resetSession()
         }
 
+        diagnostics.record(.compositionDeleteBackward, result: .handled, state: diagnosticState)
         return true
     }
 
@@ -639,6 +1104,7 @@ final class InputController: IMKInputController {
         }
 
         guard compositionState.deleteForward() else {
+            diagnostics.record(.compositionDeleteForward, result: .ignored, state: diagnosticState)
             return true
         }
 
@@ -656,6 +1122,7 @@ final class InputController: IMKInputController {
             resetSession()
         }
 
+        diagnostics.record(.compositionDeleteForward, result: .handled, state: diagnosticState)
         return true
     }
 
@@ -745,52 +1212,103 @@ final class InputController: IMKInputController {
 
     private func commitRimeCandidate(input: String, index: Int, to sender: Any!) -> Bool {
         guard let client = sender as? IMKTextInput else {
+            diagnostics.record(
+                .candidateCommitFailed,
+                result: .failed,
+                state: diagnosticState,
+                detail: .candidateKind(.rime)
+            )
             return false
         }
 
         let queryInput = input.isEmpty ? composition : input
+        let stateBeforeCommit = diagnosticStateIfEnabled()
         let committedText: String
         do {
             committedText = try bridge.selectRimeCandidate(input: queryInput, index: index)
         } catch {
             NSLog("AgentIME Rime candidate selection failed: \(error)")
             NSSound.beep()
+            diagnostics.record(
+                .candidateCommitFailed,
+                result: .failed,
+                state: stateBeforeCommit ?? diagnosticState,
+                detail: .candidateKind(.rime)
+            )
             return commitOriginalText(to: sender)
         }
 
         client.insertText(committedText, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
         resetSession()
+        diagnostics.record(
+            .candidateCommitted,
+            result: .committed,
+            state: stateBeforeCommit ?? diagnosticState,
+            detail: .candidateKind(.rime)
+        )
         return true
     }
 
     private func commitLiteralText(_ text: String, to sender: Any!) -> Bool {
         guard let client = sender as? IMKTextInput else {
             resetSession()
+            diagnostics.record(
+                .candidateCommitFailed,
+                result: .failed,
+                state: diagnosticState,
+                detail: .candidateKind(.english)
+            )
             return false
         }
 
+        let stateBeforeCommit = diagnosticStateIfEnabled()
         client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
         resetSession()
+        diagnostics.record(
+            .candidateCommitted,
+            result: .committed,
+            state: stateBeforeCommit ?? diagnosticState,
+            detail: .candidateKind(.english)
+        )
         return true
     }
 
     private func commitTemplateCandidate(_ candidate: TemplateCandidate, to sender: Any!) -> Bool {
         guard let client = sender as? IMKTextInput else {
+            diagnostics.record(
+                .candidateCommitFailed,
+                result: .failed,
+                state: diagnosticState,
+                detail: .candidateKind(.template)
+            )
             return false
         }
 
+        let stateBeforeCommit = diagnosticStateIfEnabled()
         let expanded: String
         do {
             expanded = try bridge.expand(templateId: candidate.templateId)
         } catch {
             NSLog("AgentIME template expansion failed: \(error)")
             NSSound.beep()
+            diagnostics.record(
+                .candidateCommitFailed,
+                result: .failed,
+                state: stateBeforeCommit ?? diagnosticState,
+                detail: .candidateKind(.template)
+            )
             _ = commitOriginalText(to: sender)
             return true
         }
         client.insertText(expanded, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
         recordUsage(for: candidate)
         resetSession()
+        diagnostics.record(
+            .candidateCommitted,
+            result: .committed,
+            state: stateBeforeCommit ?? diagnosticState,
+            detail: .candidateKind(.template)
+        )
         return true
     }
 
@@ -803,6 +1321,7 @@ final class InputController: IMKInputController {
             try bridge.recordUsage(templateId: candidate.templateId)
         } catch {
             NSLog("AgentIME usage cache update failed: \(error)")
+            diagnostics.record(.usageRecordFailed, result: .failed, state: diagnosticState)
         }
     }
 
@@ -812,13 +1331,21 @@ final class InputController: IMKInputController {
             return false
         }
 
+        let stateBeforeCommit = diagnosticStateIfEnabled()
         guard let client = sender as? IMKTextInput else {
             resetSession()
+            diagnostics.record(.candidateCommitFailed, result: .failed, state: stateBeforeCommit ?? diagnosticState)
             return false
         }
 
         client.insertText(composition + suffix, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
         resetSession()
+        diagnostics.record(
+            .originalCommitted,
+            result: .committed,
+            state: stateBeforeCommit ?? diagnosticState,
+            detail: .suffixApplied(suffix.isEmpty == false)
+        )
         return true
     }
 
@@ -829,6 +1356,7 @@ final class InputController: IMKInputController {
 
         clearMarkedText(to: sender)
         resetSession()
+        diagnostics.record(.compositionCanceled, result: .handled, state: diagnosticState)
         return true
     }
 

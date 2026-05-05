@@ -13,13 +13,15 @@ struct InputSettings: Codable {
     let leftRightPagingEnabled: Bool
     let promptCandidatesEnabled: Bool
     let usageHistoryEnabled: Bool
+    let diagnosticsEnabled: Bool
 
     init(
         visibleCandidateLimit: Int = 9,
         candidateLayoutDensity: CandidateLayoutDensity = .compact,
         leftRightPagingEnabled: Bool = false,
         promptCandidatesEnabled: Bool = true,
-        usageHistoryEnabled: Bool = true
+        usageHistoryEnabled: Bool = true,
+        diagnosticsEnabled: Bool = false
     ) {
         self.visibleCandidateLimit = min(
             max(visibleCandidateLimit, 1),
@@ -29,6 +31,7 @@ struct InputSettings: Codable {
         self.leftRightPagingEnabled = leftRightPagingEnabled
         self.promptCandidatesEnabled = promptCandidatesEnabled
         self.usageHistoryEnabled = usageHistoryEnabled
+        self.diagnosticsEnabled = diagnosticsEnabled
     }
 
     static func loadDefault() -> InputSettings {
@@ -91,6 +94,7 @@ struct InputSettings: Codable {
         case leftRightPagingEnabled = "left_right_paging_enabled"
         case promptCandidatesEnabled = "prompt_candidates_enabled"
         case usageHistoryEnabled = "usage_history_enabled"
+        case diagnosticsEnabled = "diagnostics_enabled"
     }
 }
 
@@ -100,19 +104,22 @@ private struct InputSettingsPayload: Codable {
     let leftRightPagingEnabled: Bool?
     let promptCandidatesEnabled: Bool?
     let usageHistoryEnabled: Bool?
+    let diagnosticsEnabled: Bool?
 
     init(
         visibleCandidateLimit: Int? = nil,
         candidateLayoutDensity: String? = nil,
         leftRightPagingEnabled: Bool? = nil,
         promptCandidatesEnabled: Bool? = nil,
-        usageHistoryEnabled: Bool? = nil
+        usageHistoryEnabled: Bool? = nil,
+        diagnosticsEnabled: Bool? = nil
     ) {
         self.visibleCandidateLimit = visibleCandidateLimit
         self.candidateLayoutDensity = candidateLayoutDensity
         self.leftRightPagingEnabled = leftRightPagingEnabled
         self.promptCandidatesEnabled = promptCandidatesEnabled
         self.usageHistoryEnabled = usageHistoryEnabled
+        self.diagnosticsEnabled = diagnosticsEnabled
     }
 
     init(settings: InputSettings) {
@@ -121,6 +128,7 @@ private struct InputSettingsPayload: Codable {
         self.leftRightPagingEnabled = settings.leftRightPagingEnabled
         self.promptCandidatesEnabled = settings.promptCandidatesEnabled
         self.usageHistoryEnabled = settings.usageHistoryEnabled
+        self.diagnosticsEnabled = settings.diagnosticsEnabled
     }
 
     func settings(loggingPrefix: String) -> InputSettings {
@@ -129,7 +137,8 @@ private struct InputSettingsPayload: Codable {
             candidateLayoutDensity: decodedLayoutDensity(loggingPrefix: loggingPrefix),
             leftRightPagingEnabled: leftRightPagingEnabled ?? false,
             promptCandidatesEnabled: promptCandidatesEnabled ?? true,
-            usageHistoryEnabled: usageHistoryEnabled ?? true
+            usageHistoryEnabled: usageHistoryEnabled ?? true,
+            diagnosticsEnabled: diagnosticsEnabled ?? false
         )
     }
 
@@ -152,5 +161,6 @@ private struct InputSettingsPayload: Codable {
         case leftRightPagingEnabled = "left_right_paging_enabled"
         case promptCandidatesEnabled = "prompt_candidates_enabled"
         case usageHistoryEnabled = "usage_history_enabled"
+        case diagnosticsEnabled = "diagnostics_enabled"
     }
 }

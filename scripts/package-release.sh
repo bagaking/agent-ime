@@ -153,6 +153,10 @@ plutil -lint "$INFO_PLIST" >/dev/null
 test -x "$APP/Contents/MacOS/$EXECUTABLE_NAME"
 test -s "$APP/Contents/Resources/templates.json"
 test -s "$APP/Contents/Resources/settings.json"
+ruby -rjson -e '
+settings = JSON.parse(File.read(ARGV.fetch(0)))
+abort("settings.json diagnostics_enabled must default to false in bundled settings") unless settings["diagnostics_enabled"] == false
+' "$APP/Contents/Resources/settings.json"
 test -s "$APP/Contents/Resources/rime/luna_pinyin_simp.schema.yaml"
 test -s "$APP/Contents/Resources/opencc/t2s.json"
 test -s "$APP/Contents/Frameworks/librime.1.dylib"

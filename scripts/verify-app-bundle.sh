@@ -76,9 +76,10 @@ end
 unless %w[compact comfortable].include?(settings["candidate_layout_density"])
   abort("settings.json candidate_layout_density must be compact or comfortable")
 end
-%w[left_right_paging_enabled prompt_candidates_enabled usage_history_enabled].each do |key|
+%w[left_right_paging_enabled prompt_candidates_enabled usage_history_enabled diagnostics_enabled].each do |key|
   abort("settings.json #{key} must be a boolean") unless [true, false].include?(settings[key])
 end
+abort("settings.json diagnostics_enabled must default to false in bundled settings") unless settings["diagnostics_enabled"] == false
 ' "$SETTINGS_JSON"
 
 if [[ ! -s "$APP/Contents/Resources/rime/default.yaml" ]]; then

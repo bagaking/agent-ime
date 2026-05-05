@@ -3,5 +3,6 @@
   "candidate_layout_density": "compact",
   "left_right_paging_enabled": false,
   "prompt_candidates_enabled": true,
-  "usage_history_enabled": true
+  "usage_history_enabled": true,
+  "diagnostics_enabled": false
 }

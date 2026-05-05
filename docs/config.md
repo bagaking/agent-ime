@@ -113,7 +113,8 @@ If that file does not exist, the app falls back to the bundled
   "candidate_layout_density": "compact",
   "left_right_paging_enabled": false,
   "prompt_candidates_enabled": true,
-  "usage_history_enabled": true
+  "usage_history_enabled": true,
+  "diagnostics_enabled": false
 }
 ```
 
@@ -132,6 +133,24 @@ If that file does not exist, the app falls back to the bundled
   hidden and AgentIME behaves like normal text/Rime input.
 - `usage_history_enabled`: when disabled, AgentIME does not read `usage.json`
   for ranking and does not record committed template ids.
+- `diagnostics_enabled`: when enabled, the input method keeps an in-memory ring
+  buffer of up to 200 redacted IMK route and state breadcrumbs and enables the
+  menu actions for copying or clearing that report. The default is disabled.
+  Disabling diagnostics clears the in-memory buffer; restarting AgentIME also
+  loses the buffer.
 
 Malformed user settings are logged and ignored so a broken settings file does
 not disable the input method. Missing fields keep their default values.
+
+## Diagnostics Privacy Boundary
+
+Diagnostic export contains route and state evidence only. It excludes raw
+composition text, committed text, candidate bodies, Prompt template bodies,
+clipboard content, selected host text, Secure Input content, secrets, and
+absolute local paths. A non-Secure Input breadcrumb may include the frontmost
+application bundle id to separate host-specific IMK routes. Secure Input
+breadcrumbs redact host identity and state down to `secure_input=true`,
+route, and result only. Copying diagnostics writes the redacted report to the
+general pasteboard, so clear the pasteboard manually if the report should not
+remain available to other apps. A settings-window smoke check is required after
+changing diagnostics labels, paging-shortcut labels, or fixed-width layout.
