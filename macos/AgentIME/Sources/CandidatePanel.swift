@@ -41,6 +41,7 @@ final class CandidatePanel {
 
     func show(
         composition: String,
+        compositionCursorOffset: Int = Int.max,
         items: [CandidateDisplayItem],
         selectedIndex: Int?,
         defaultCommitIndex: Int?,
@@ -55,6 +56,7 @@ final class CandidatePanel {
 
         panelView.configure(
             composition: composition,
+            compositionCursorOffset: compositionCursorOffset,
             items: items,
             layoutDensity: layoutDensity,
             selectedIndex: selectedIndex,
@@ -182,6 +184,7 @@ private final class CandidatePanelView: NSView {
 
     private var metrics = Metrics.forDensity(.compact)
     private var composition = ""
+    private var compositionCursorOffset = 0
     private var items: [CandidateDisplayItem] = []
     private var onSelectionChanged: ((Int) -> Void)?
     private var onCommit: ((Int) -> Void)?
@@ -203,6 +206,7 @@ private final class CandidatePanelView: NSView {
 
     func configure(
         composition: String,
+        compositionCursorOffset: Int,
         items: [CandidateDisplayItem],
         layoutDensity: CandidateLayoutDensity,
         selectedIndex: Int?,
@@ -211,6 +215,7 @@ private final class CandidatePanelView: NSView {
         onCommit: @escaping (Int) -> Void
     ) {
         self.composition = composition
+        self.compositionCursorOffset = min(max(compositionCursorOffset, 0), composition.count)
         self.items = items
         self.metrics = Metrics.forDensity(layoutDensity)
         self.selectedIndex = selectedIndex
@@ -435,6 +440,7 @@ private final class CandidatePanelView: NSView {
         )
 
         drawText(composition, in: compositionRect, attributes: primaryAttributes)
+        drawCompositionCursor(in: compositionRect, attributes: primaryAttributes)
         drawText(label, in: labelRect, attributes: secondaryAttributes)
 
         guard items.isEmpty == false else {
@@ -447,6 +453,27 @@ private final class CandidatePanelView: NSView {
         separator.line(to: NSPoint(x: bounds.width - metrics.horizontalPadding, y: rowRect.maxY))
         separator.lineWidth = 0.5
         separator.stroke()
+    }
+
+    private func drawCompositionCursor(
+        in compositionRect: NSRect,
+        attributes: [NSAttributedString.Key: Any]
+    ) {
+        let offset = min(max(compositionCursorOffset, 0), composition.count)
+        let cursorIndex = composition.index(composition.startIndex, offsetBy: offset)
+        let prefix = String(composition[..<cursorIndex])
+        let prefixWidth = textWidth(prefix, attributes: attributes)
+        let cursorWidth: CGFloat = 1.5
+        let cursorX = min(compositionRect.maxX - cursorWidth, compositionRect.minX + prefixWidth)
+        let cursorRect = NSRect(
+            x: cursorX,
+            y: compositionRect.minY + 1,
+            width: cursorWidth,
+            height: max(10, compositionRect.height - 2)
+        )
+
+        NSColor.controlAccentColor.setFill()
+        NSBezierPath(rect: cursorRect).fill()
     }
 
     private func selectionPath(for rowRect: NSRect, at index: Int) -> NSBezierPath {

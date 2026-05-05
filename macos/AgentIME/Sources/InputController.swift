@@ -15,10 +15,13 @@ final class InputController: IMKInputController {
         case commitOriginal
         case cancel
         case deleteBackward
+        case deleteForward
         case moveLeft
         case moveRight
         case moveDown
         case moveUp
+        case pageUp
+        case pageDown
     }
 
     private static let enterCharacters: Set<String> = ["\r", "\n"]
@@ -27,10 +30,13 @@ final class InputController: IMKInputController {
     private static let forwardDeleteCharacter = "\u{F728}"
     private static let cancelSelector = NSSelectorFromString("cancel:")
     private static let deleteKeyCode = 51
+    private static let forwardDeleteKeyCode = 117
     private static let leftArrowKeyCode = 123
     private static let rightArrowKeyCode = 124
     private static let downArrowKeyCode = 125
     private static let upArrowKeyCode = 126
+    private static let pageUpKeyCode = 116
+    private static let pageDownKeyCode = 121
     // US keyboard virtual key codes for number-row keys 1 through 9.
     private static let numberSelectionKeyCodes = [18, 19, 20, 21, 23, 22, 26, 28, 25]
     private static let navigationKeyCodes: Set<Int> = [leftArrowKeyCode, rightArrowKeyCode, downArrowKeyCode, upArrowKeyCode]
@@ -40,7 +46,7 @@ final class InputController: IMKInputController {
     private lazy var bridge = RustBridge.defaultBridge(settings: settings)
     private lazy var candidatePanel = CandidatePanel(layoutDensity: settings.candidateLayoutDensity)
 
-    private var composition = ""
+    private var compositionState = CompositionState()
     private var currentCandidates: [InputCandidate] = []
     private var visibleCandidates: [InputCandidate] = []
     private var currentCandidateDisplayItems: [CandidateDisplayItem] = []
@@ -50,7 +56,11 @@ final class InputController: IMKInputController {
     private var lastHandledKeyEvent: HandledKeyEvent?
 
     private var hasComposition: Bool {
-        !composition.isEmpty
+        compositionState.hasText
+    }
+
+    private var composition: String {
+        compositionState.text
     }
 
     override func inputText(_ string: String!, key keyCode: Int, modifiers flags: Int, client sender: Any!) -> Bool {
@@ -68,6 +78,9 @@ final class InputController: IMKInputController {
         }
 
         if Self.enterCharacters.contains(string) {
+            guard hasComposition else {
+                return false
+            }
             markCurrentKeyEvent(.commitOriginal)
             return commitOriginalText(to: sender)
         }
@@ -77,20 +90,34 @@ final class InputController: IMKInputController {
         }
 
         if string == Self.escapeCharacter {
+            guard hasComposition else {
+                return false
+            }
             markCurrentKeyEvent(.cancel)
             return discardComposition(to: sender)
         }
 
         if string == Self.deleteCharacter {
+            guard hasComposition else {
+                return false
+            }
             markCurrentKeyEvent(.deleteBackward)
             return deleteBackward(to: sender)
         }
 
         if string == Self.forwardDeleteCharacter {
-            return hasComposition
+            guard hasComposition else {
+                return false
+            }
+            markCurrentKeyEvent(.deleteForward)
+            return deleteForward(to: sender)
         }
 
-        if moveSelectionIfNeeded(keyCode: keyCode, modifiers: flags, sender: sender) {
+        if handleNavigationIfNeeded(keyCode: keyCode, modifiers: flags, sender: sender) {
+            return true
+        }
+
+        if pageCandidatesByTextShortcut(string, modifiers: flags, sender: sender) {
             return true
         }
 
@@ -105,9 +132,8 @@ final class InputController: IMKInputController {
             return false
         }
 
-        composition.append(string)
-        candidatePageStart = 0
-        selectedCandidateIndex = nil
+        compositionState.insert(string)
+        resetCandidateNavigationAfterCompositionEdit()
         updateCompositionState(to: sender)
         return true
     }
@@ -127,22 +153,15 @@ final class InputController: IMKInputController {
             case Self.deleteKeyCode:
                 markHandledKeyEvent(.deleteBackward, event: event)
                 return deleteBackward(to: sender)
+            case Self.forwardDeleteKeyCode:
+                markHandledKeyEvent(.deleteForward, event: event)
+                return deleteForward(to: sender)
             case Self.rightArrowKeyCode:
-                guard settings.leftRightPagingEnabled, hasNoCommandModifiers(event.modifierFlags) else {
-                    return true
-                }
                 markHandledKeyEvent(.moveRight, event: event)
-                pageCandidates(delta: 1)
-                updateCandidatePanel(to: sender)
-                return true
+                return moveHorizontally(delta: 1, modifiers: event.modifierFlags, sender: sender)
             case Self.leftArrowKeyCode:
-                guard settings.leftRightPagingEnabled, hasNoCommandModifiers(event.modifierFlags) else {
-                    return true
-                }
                 markHandledKeyEvent(.moveLeft, event: event)
-                pageCandidates(delta: -1)
-                updateCandidatePanel(to: sender)
-                return true
+                return moveHorizontally(delta: -1, modifiers: event.modifierFlags, sender: sender)
             case Self.downArrowKeyCode:
                 guard visibleCandidates.isEmpty == false else {
                     return true
@@ -156,6 +175,16 @@ final class InputController: IMKInputController {
                 }
                 markHandledKeyEvent(.moveUp, event: event)
                 moveSelection(delta: -1)
+                return true
+            case Self.pageDownKeyCode:
+                markHandledKeyEvent(.pageDown, event: event)
+                pageCandidates(delta: 1)
+                updateCandidatePanel(to: sender)
+                return true
+            case Self.pageUpKeyCode:
+                markHandledKeyEvent(.pageUp, event: event)
+                pageCandidates(delta: -1)
+                updateCandidatePanel(to: sender)
                 return true
             default:
                 break
@@ -211,7 +240,10 @@ final class InputController: IMKInputController {
             }
             return deleteBackward(to: sender)
         case #selector(NSResponder.deleteForward(_:)):
-            return hasComposition
+            if consumeDuplicateCommand(.deleteForward) {
+                return true
+            }
+            return deleteForward(to: sender)
         case #selector(NSResponder.cancelOperation(_:)),
             Self.cancelSelector:
             if consumeDuplicateCommand(.cancel) {
@@ -232,9 +264,19 @@ final class InputController: IMKInputController {
             if consumeDuplicateCommand(.moveRight) {
                 return true
             }
-            return pageCandidatesByCommand(delta: 1, sender: sender)
+            return moveHorizontally(delta: 1, modifiers: [], sender: sender)
         case #selector(NSResponder.moveLeft(_:)):
             if consumeDuplicateCommand(.moveLeft) {
+                return true
+            }
+            return moveHorizontally(delta: -1, modifiers: [], sender: sender)
+        case #selector(NSResponder.pageDown(_:)):
+            if consumeDuplicateCommand(.pageDown) {
+                return true
+            }
+            return pageCandidatesByCommand(delta: 1, sender: sender)
+        case #selector(NSResponder.pageUp(_:)):
+            if consumeDuplicateCommand(.pageUp) {
                 return true
             }
             return pageCandidatesByCommand(delta: -1, sender: sender)
@@ -272,7 +314,7 @@ final class InputController: IMKInputController {
     }
 
     override func selectionRange() -> NSRange {
-        NSRange(location: composition.utf16.count, length: 0)
+        NSRange(location: compositionState.cursorUTF16Offset, length: 0)
     }
 
     override func replacementRange() -> NSRange {
@@ -362,7 +404,7 @@ final class InputController: IMKInputController {
         }
     }
 
-    private func moveSelectionIfNeeded(keyCode: Int, modifiers flags: Int, sender: Any!) -> Bool {
+    private func handleNavigationIfNeeded(keyCode: Int, modifiers flags: Int, sender: Any!) -> Bool {
         guard hasComposition else {
             return false
         }
@@ -372,25 +414,29 @@ final class InputController: IMKInputController {
             guard visibleCandidates.isEmpty == false else {
                 return true
             }
+            markCurrentKeyEvent(.moveDown)
             moveSelection(delta: 1)
             return true
         case Self.upArrowKeyCode:
             guard visibleCandidates.isEmpty == false else {
                 return true
             }
+            markCurrentKeyEvent(.moveUp)
             moveSelection(delta: -1)
             return true
         case Self.rightArrowKeyCode:
-            guard settings.leftRightPagingEnabled, hasNoCommandModifiers(flags) else {
-                return false
-            }
+            markCurrentKeyEvent(.moveRight)
+            return moveHorizontally(delta: 1, modifiers: NSEvent.ModifierFlags(rawValue: UInt(flags)), sender: sender)
+        case Self.leftArrowKeyCode:
+            markCurrentKeyEvent(.moveLeft)
+            return moveHorizontally(delta: -1, modifiers: NSEvent.ModifierFlags(rawValue: UInt(flags)), sender: sender)
+        case Self.pageDownKeyCode:
+            markCurrentKeyEvent(.pageDown)
             pageCandidates(delta: 1)
             updateCandidatePanel(to: sender)
             return true
-        case Self.leftArrowKeyCode:
-            guard settings.leftRightPagingEnabled, hasNoCommandModifiers(flags) else {
-                return false
-            }
+        case Self.pageUpKeyCode:
+            markCurrentKeyEvent(.pageUp)
             pageCandidates(delta: -1)
             updateCandidatePanel(to: sender)
             return true
@@ -417,11 +463,47 @@ final class InputController: IMKInputController {
     }
 
     private func pageCandidatesByCommand(delta: Int, sender: Any!) -> Bool {
-        guard hasComposition, settings.leftRightPagingEnabled else {
+        guard hasComposition else {
             return false
         }
 
         pageCandidates(delta: delta)
+        updateCandidatePanel(to: sender)
+        return true
+    }
+
+    private func moveHorizontally(delta: Int, modifiers: NSEvent.ModifierFlags, sender: Any!) -> Bool {
+        guard hasComposition else {
+            return false
+        }
+
+        guard hasNoCommandModifiers(modifiers) else {
+            return true
+        }
+
+        if settings.leftRightPagingEnabled {
+            pageCandidates(delta: delta)
+        } else {
+            _ = compositionState.moveCursor(delta: delta)
+        }
+        updateCandidatePanel(to: sender)
+        return true
+    }
+
+    private func pageCandidatesByTextShortcut(_ string: String, modifiers flags: Int, sender: Any!) -> Bool {
+        guard hasComposition, settings.leftRightPagingEnabled, hasNoCommandModifiers(flags) else {
+            return false
+        }
+
+        switch string {
+        case "]", "=":
+            pageCandidates(delta: 1)
+        case "[", "-":
+            pageCandidates(delta: -1)
+        default:
+            return false
+        }
+
         updateCandidatePanel(to: sender)
         return true
     }
@@ -530,9 +612,11 @@ final class InputController: IMKInputController {
             return false
         }
 
-        composition.removeLast()
-        candidatePageStart = 0
-        selectedCandidateIndex = nil
+        guard compositionState.deleteBackward() else {
+            return true
+        }
+
+        resetCandidateNavigationAfterCompositionEdit()
 
         if hasComposition {
             refreshCandidates()
@@ -547,6 +631,37 @@ final class InputController: IMKInputController {
         }
 
         return true
+    }
+
+    private func deleteForward(to sender: Any!) -> Bool {
+        guard hasComposition else {
+            return false
+        }
+
+        guard compositionState.deleteForward() else {
+            return true
+        }
+
+        resetCandidateNavigationAfterCompositionEdit()
+
+        if hasComposition {
+            refreshCandidates()
+            if currentCandidates.isEmpty {
+                restoreCompositionBarOnly()
+            }
+            updateCandidatePanel(to: sender)
+            reassertCompositionAfterEvent(to: sender, expectedComposition: composition)
+        } else {
+            clearMarkedText(to: sender)
+            resetSession()
+        }
+
+        return true
+    }
+
+    private func resetCandidateNavigationAfterCompositionEdit() {
+        candidatePageStart = 0
+        selectedCandidateIndex = nil
     }
 
     private func commitCandidate(displayText: String, to sender: Any!) {
@@ -892,6 +1007,7 @@ final class InputController: IMKInputController {
         updateCandidatePanelLevel(for: sender)
         candidatePanel.show(
             composition: composition,
+            compositionCursorOffset: compositionState.cursorOffset,
             items: currentCandidateDisplayItems,
             selectedIndex: selectedCandidateIndex,
             defaultCommitIndex: defaultCommitIndex,
@@ -1001,7 +1117,7 @@ final class InputController: IMKInputController {
     }
 
     private func resetSession() {
-        composition = ""
+        compositionState.reset()
         currentCandidates = []
         visibleCandidates = []
         currentCandidateDisplayItems = []

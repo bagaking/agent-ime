@@ -54,6 +54,7 @@ swiftc \
   "$ROOT/macos/AgentIME/Sources/main.swift" \
   "$ROOT/macos/AgentIME/Sources/AppDelegate.swift" \
   "$ROOT/macos/AgentIME/Sources/CandidatePanel.swift" \
+  "$ROOT/macos/AgentIME/Sources/CompositionState.swift" \
   "$ROOT/macos/AgentIME/Sources/InputSettings.swift" \
   "$ROOT/macos/AgentIME/Sources/InputSettingsWindowController.swift" \
   "$ROOT/macos/AgentIME/Sources/InputController.swift" \
