@@ -3,3 +3,4 @@
 .codex
 .bagakit/*
 !.bagakit/knowledge_conf.toml
+.worktrees
