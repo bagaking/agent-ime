@@ -70,7 +70,11 @@ final class InputController: IMKInputController {
     }
 
     private var diagnosticState: InputDiagnostics.State {
-        InputDiagnostics.State(
+        if isSecureInputActive {
+            return secureInputDiagnosticState
+        }
+
+        return InputDiagnostics.State(
             hasComposition: hasComposition,
             compositionLength: composition.count,
             cursorOffset: compositionState.cursorOffset,

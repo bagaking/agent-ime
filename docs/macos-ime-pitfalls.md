@@ -166,12 +166,13 @@ Working rule:
 - Disabling diagnostics should clear the in-memory buffer.
 - Secure Input, password fields, login windows, clipboard content, selected
   text, and surrounding host text must never be logged.
-- Secure Input diagnostics are fail-closed: record only `secure_input=true`,
-  route name, and reset/pass-through result.
+- Password, login, and Secure Input diagnostics are fail-closed: record only
+  `secure_input=true`, route name, and reset/pass-through result.
 
 Allowed diagnostic evidence:
 
-- normalized host category or bundle id outside Secure Input
+- normalized host category or bundle id outside password/login/Secure Input
+  contexts
 - Secure Input boolean
 - IMK route name
 - normalized key name and modifier flags

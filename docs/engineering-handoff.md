@@ -289,7 +289,7 @@ composition bar cursor 渲染。成熟输入法还需要用真实 host 行为确
 
 诊断只应该采集工程证据：
 
-- host app 类别或 bundle id；Secure Input 下不记录 host identity。
+- host app 类别或 bundle id；password/login/Secure Input 下不记录 host identity。
 - Secure Input 是否开启。
 - 按键入口：`handle(_:client:)`、`inputText(_:key:modifiers:client:)`、`didCommand(by:client:)`。
 - 规范化按键名和 modifier flags。
@@ -567,8 +567,7 @@ AI 排名不应该直接压过本地高置信候选。推荐默认排序：
 - Safari 或 Chrome 输入框。
 - Warp terminal。
 - 一个 Electron 应用。
-- 密码框。
-- 登录界面或尽可能接近登录态的 Secure Input 场景。
+- password/login/Secure Input 场景；如果无法进入登录界面，至少覆盖一个密码框和一个能触发 Secure Event Input 的场景。
 
 行为矩阵：
 

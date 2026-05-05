@@ -250,7 +250,8 @@ Before a stable release package:
 
 - Rust bridge is linked into the host app
 - template config is loaded from Application Support
-- candidate selection is validated in at least TextEdit and one non-Apple app
+- candidate selection and key routing are validated in TextEdit, browser,
+  terminal, Electron, and password/login/Secure Input contexts
 - the app bundle is signed with Developer ID Application
 - Rime/OpenCC runtime files are bundled and do not reference Homebrew paths
 - the installer package is signed with Developer ID Installer

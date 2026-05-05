@@ -97,6 +97,6 @@ Release details are in [docs/release.md](docs/release.md).
 ## Current Gaps
 
 - Manual IME validation is still required across TextEdit, browser, terminal,
-  Electron, and password or Secure Input fields.
+  Electron, and password/login/Secure Input contexts.
 - Signed release packaging requires Apple Developer signing identities and a notarytool profile.
 - Context-aware recommendations and voice input are intentionally deferred.
