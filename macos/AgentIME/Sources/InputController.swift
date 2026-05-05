@@ -1,8 +1,16 @@
 import Cocoa
+import Carbon.HIToolbox
 import InputMethodKit
 
 @objc(InputController)
 final class InputController: IMKInputController {
+    private struct HandledKeyEvent {
+        let eventNumber: Int
+        let timestamp: TimeInterval
+        let keyCode: UInt16
+        let command: HandledKeyCommand
+    }
+
     private enum HandledKeyCommand: Equatable {
         case commitOriginal
         case cancel
@@ -38,13 +46,18 @@ final class InputController: IMKInputController {
     private var selectedCandidateIndex: Int?
     private var defaultCommitIndex: Int?
     private var candidatePageStart = 0
-    private var lastHandledKeyEvent: (eventNumber: Int, command: HandledKeyCommand)?
+    private var lastHandledKeyEvent: HandledKeyEvent?
 
     private var hasComposition: Bool {
         !composition.isEmpty
     }
 
     override func inputText(_ string: String!, key keyCode: Int, modifiers flags: Int, client sender: Any!) -> Bool {
+        if isSecureInputActive {
+            resetForSecureInput(to: sender)
+            return false
+        }
+
         guard let string, !string.isEmpty else {
             return false
         }
@@ -54,6 +67,7 @@ final class InputController: IMKInputController {
         }
 
         if Self.enterCharacters.contains(string) {
+            markCurrentKeyEvent(.commitOriginal)
             return commitOriginalText(to: sender)
         }
 
@@ -62,10 +76,12 @@ final class InputController: IMKInputController {
         }
 
         if string == Self.escapeCharacter {
+            markCurrentKeyEvent(.cancel)
             return discardComposition(to: sender)
         }
 
         if string == Self.deleteCharacter {
+            markCurrentKeyEvent(.deleteBackward)
             return deleteBackward(to: sender)
         }
 
@@ -91,19 +107,17 @@ final class InputController: IMKInputController {
         composition.append(string)
         candidatePageStart = 0
         selectedCandidateIndex = nil
-        refreshCandidates()
-
-        if currentCandidates.isEmpty {
-            restoreCompositionBarOnly()
-        }
-
-        updateMarkedText(to: sender)
-        updateCandidatePanel(to: sender)
+        updateCompositionState(to: sender)
         return true
     }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         guard let event, event.type == .keyDown else {
+            return false
+        }
+
+        if isSecureInputActive {
+            resetForSecureInput(to: sender)
             return false
         }
 
@@ -178,6 +192,11 @@ final class InputController: IMKInputController {
     }
 
     override func didCommand(by aSelector: Selector!, client sender: Any!) -> Bool {
+        if isSecureInputActive {
+            resetForSecureInput(to: sender)
+            return false
+        }
+
         switch aSelector {
         case #selector(NSResponder.insertNewline(_:)),
             #selector(NSResponder.insertLineBreak(_:)):
@@ -338,8 +357,7 @@ final class InputController: IMKInputController {
         candidatePanel.hide()
         candidatePanel = CandidatePanel(layoutDensity: settings.candidateLayoutDensity)
         if hasComposition {
-            refreshCandidates()
-            updateCandidatePanel(to: client())
+            updateCompositionState(to: client())
         }
     }
 
@@ -459,8 +477,34 @@ final class InputController: IMKInputController {
         }
     }
 
+    private var isSecureInputActive: Bool {
+        IsSecureEventInputEnabled()
+    }
+
+    private func resetForSecureInput(to sender: Any!) {
+        guard hasComposition || currentCandidates.isEmpty == false else {
+            return
+        }
+
+        clearMarkedText(to: sender)
+        resetSession()
+    }
+
+    private func markCurrentKeyEvent(_ command: HandledKeyCommand) {
+        guard let event = NSApp.currentEvent else {
+            return
+        }
+
+        markHandledKeyEvent(command, event: event)
+    }
+
     private func markHandledKeyEvent(_ command: HandledKeyCommand, event: NSEvent) {
-        lastHandledKeyEvent = (event.eventNumber, command)
+        lastHandledKeyEvent = HandledKeyEvent(
+            eventNumber: event.eventNumber,
+            timestamp: event.timestamp,
+            keyCode: event.keyCode,
+            command: command
+        )
     }
 
     private func consumeDuplicateCommand(_ command: HandledKeyCommand) -> Bool {
@@ -470,12 +514,14 @@ final class InputController: IMKInputController {
         }
 
         self.lastHandledKeyEvent = nil
-        guard lastHandledKeyEvent.eventNumber == currentEvent.eventNumber,
-              lastHandledKeyEvent.command == command else {
+        guard lastHandledKeyEvent.command == command else {
             return false
         }
 
-        return true
+        return lastHandledKeyEvent.eventNumber == currentEvent.eventNumber
+            || abs(lastHandledKeyEvent.timestamp - currentEvent.timestamp) < 0.001
+            || (lastHandledKeyEvent.keyCode == currentEvent.keyCode
+                && abs(lastHandledKeyEvent.timestamp - currentEvent.timestamp) < 0.02)
     }
 
     private func deleteBackward(to sender: Any!) -> Bool {
@@ -494,6 +540,7 @@ final class InputController: IMKInputController {
                 restoreCompositionBarOnly()
             }
             updateCandidatePanel(to: sender)
+            reassertCompositionAfterEvent(to: sender, expectedComposition: composition)
         } else {
             clearMarkedText(to: sender)
             resetSession()
@@ -678,7 +725,7 @@ final class InputController: IMKInputController {
         client.setMarkedText(
             composition,
             selectionRange: selectionRange(),
-            replacementRange: replacementRange()
+            replacementRange: replacementRange(for: client)
         )
     }
 
@@ -690,11 +737,43 @@ final class InputController: IMKInputController {
         client.setMarkedText(
             "",
             selectionRange: NSRange(location: 0, length: 0),
-            replacementRange: replacementRange()
+            replacementRange: replacementRange(for: client)
         )
 
         if let textInputClient = sender as? NSTextInputClient {
             textInputClient.unmarkText()
+        }
+    }
+
+    private func replacementRange(for client: IMKTextInput) -> NSRange {
+        let markedRange = client.markedRange()
+        if markedRange.location != NSNotFound {
+            return markedRange
+        }
+
+        return replacementRange()
+    }
+
+    private func updateCompositionState(to sender: Any!) {
+        refreshCandidates()
+        if currentCandidates.isEmpty {
+            restoreCompositionBarOnly()
+        }
+        updateMarkedText(to: sender)
+        updateCandidatePanel(to: sender)
+    }
+
+    private func reassertCompositionAfterEvent(to sender: Any!, expectedComposition: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self,
+                  self.composition == expectedComposition,
+                  self.hasComposition,
+                  self.isSecureInputActive == false else {
+                return
+            }
+
+            self.updateMarkedText(to: sender)
+            self.updateCandidatePanel(to: sender)
         }
     }
 
@@ -793,9 +872,13 @@ final class InputController: IMKInputController {
     }
 
     private func updateCandidatePanel(to sender: Any!) {
-        guard hasComposition, currentCandidates.isEmpty == false else {
+        guard hasComposition else {
             hideCandidatePanel()
             return
+        }
+
+        if currentCandidates.isEmpty {
+            restoreCompositionBarOnly()
         }
 
         updateCandidatePanelLevel(for: sender)
