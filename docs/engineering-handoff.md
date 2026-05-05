@@ -289,7 +289,8 @@ composition bar cursor 渲染。成熟输入法还需要用真实 host 行为确
 
 诊断只应该采集工程证据：
 
-- host app 类别或 bundle id；password/login/Secure Input 下不记录 host identity。
+- host app 类别或 bundle id；password/login 场景必须先确认 macOS 正在报告
+  Secure Event Input，否则诊断保持关闭。
 - Secure Input 是否开启。
 - 按键入口：`handle(_:client:)`、`inputText(_:key:modifiers:client:)`、`didCommand(by:client:)`。
 - 规范化按键名和 modifier flags。

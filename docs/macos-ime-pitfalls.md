@@ -141,8 +141,8 @@ Implementation notes:
 - Special keys must be handled before generic text composition.
 - Function-key Unicode scalars must not be appended to `composition`.
 - Host app behavior differs, so validate TextEdit, one browser input field, one
-  terminal input field, one Electron app input field, and one password or Secure
-  Input field before treating an IMK change as stable.
+  terminal input field, one Electron app input field, and
+  password/login/Secure Input contexts before treating an IMK change as stable.
 
 Validation:
 
@@ -166,13 +166,14 @@ Working rule:
 - Disabling diagnostics should clear the in-memory buffer.
 - Secure Input, password fields, login windows, clipboard content, selected
   text, and surrounding host text must never be logged.
-- Password, login, and Secure Input diagnostics are fail-closed: record only
-  `secure_input=true`, route name, and reset/pass-through result.
+- Automatic storage-time redaction is guaranteed only when macOS reports Secure
+  Event Input. Password and login contexts must be validated as Secure Input
+  before diagnostics are collected there; otherwise keep diagnostics disabled.
 
 Allowed diagnostic evidence:
 
-- normalized host category or bundle id outside password/login/Secure Input
-  contexts
+- normalized host category or bundle id outside password/login contexts and
+  outside Secure Input
 - Secure Input boolean
 - IMK route name
 - normalized key name and modifier flags

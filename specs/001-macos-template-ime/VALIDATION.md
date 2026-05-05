@@ -176,7 +176,8 @@ dispatch the same physical key through either path.
 
 When reproducing IME routing bugs, collect only state and route evidence:
 
-- app category or bundle id outside password/login/Secure Input contexts
+- app category or bundle id outside password/login contexts and outside Secure
+  Input
 - Secure Input boolean
 - IMK entry point used for each special key
 - normalized key name and modifier flags
@@ -202,7 +203,9 @@ Minimum diagnostic replay before closing a key-routing bug:
 - Settings-window smoke check recorded after changing visible labels or layout.
 - Result states state whether the key was consumed by AgentIME or passed through
   to the host.
-- Password/login/Secure Input diagnostics show only `secure_input=true`, route,
+- Password/login diagnostics are collected only after the validator confirms the
+  host is reporting Secure Event Input; otherwise diagnostics remain disabled in
+  those contexts. Secure Input diagnostics show only `secure_input=true`, route,
   and result.
 - Copying diagnostics writes the redacted report to the general pasteboard.
 - Diagnostics disabled again after the reproduction unless active follow-up
