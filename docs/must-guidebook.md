@@ -30,6 +30,7 @@ This guidebook is the reading map for the shared knowledge root.
 
 - `docs/adr` — adr
 - `docs/config.md` — Configuration
+- `docs/engineering-handoff.md` — AgentIME Engineering Handoff
 - `docs/macos-ime-pitfalls.md` — macOS IME Pitfalls
 - `docs/norms-maintaining-reusable-items.md` — Maintaining Reusable Items
 - `docs/notes-reusable-items-knowledge.md` — Reusable Items - Knowledge

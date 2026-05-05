@@ -14,6 +14,12 @@ Do not hand-edit it directly.
 
 ## SOP Items
 
+### AgentIME Engineering Handoff
+Source: `docs/engineering-handoff.md`
+- Before adding AI or prompt-ranking behavior, finish the IME foundation pass described in `docs/engineering-handoff.md`.
+- Treat prompt templates and AI results as candidate sources layered on top of normal IME behavior, not as replacements for normal typing.
+- Any change to Backspace, Esc, Enter, Space, or arrow keys must be validated against `docs/macos-ime-pitfalls.md`.
+
 ### macOS IME Pitfalls
 Source: `docs/macos-ime-pitfalls.md`
 - Before changing `InputController`, read `docs/macos-ime-pitfalls.md` and verify the changed behavior against the listed IMK lifecycle traps.
