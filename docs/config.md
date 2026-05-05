@@ -126,6 +126,8 @@ If that file does not exist, the app falls back to the bundled
   and `[`/`]` plus `-`/`=` also page candidates. The default is disabled so
   left and right arrows move the panel-owned composition cursor; PageUp/PageDown
   still page candidates.
+  Existing user `settings.json` files keep their stored value until the user
+  changes this setting, deletes the file, or saves new settings from the menu.
 - `prompt_candidates_enabled`: when disabled, configured prompt templates are
   hidden and AgentIME behaves like normal text/Rime input.
 - `usage_history_enabled`: when disabled, AgentIME does not read `usage.json`

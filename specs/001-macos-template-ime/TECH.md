@@ -215,10 +215,10 @@ list while keeping plain space mapped to original text plus a space. The Swift
 host loads `settings.json` from
 `~/Library/Application Support/AgentIME/settings.json`, falling back to the
 bundled default. The current settings model controls visible page size, compact
-versus comfortable layout density, left/right paging, prompt candidate
-visibility, and usage-history enablement. The Rime bundled `page_size` should
-stay aligned with the default visible page size. Rust asks Rime for a larger
-prefetch window so the Swift host has enough candidates for at least one
+versus comfortable layout density, compatibility paging shortcuts, prompt
+candidate visibility, and usage-history enablement. The Rime bundled `page_size`
+should stay aligned with the default visible page size. Rust asks Rime for a
+larger prefetch window so the Swift host has enough candidates for at least one
 additional page.
 
 The architecture should remain layered:
@@ -240,9 +240,9 @@ enablement, retention, and context sensing should be explicit settings because
 they affect trust and privacy.
 
 The first settings UI is an InputMethodKit menu item that opens a small native
-window for candidate count, layout density, left/right paging, prompt candidate
-visibility, and usage-history enablement. It writes the same user settings file
-used by the headless configuration path.
+window for candidate count, layout density, compatibility paging shortcuts,
+prompt candidate visibility, and usage-history enablement. It writes the same
+user settings file used by the headless configuration path.
 
 Release packaging must account for macOS signing and notarization for distribution outside local development.
 

@@ -86,9 +86,12 @@ under `macos/AgentIME/Resources/rime`; OpenCC runtime data is bundled into the
 built app.
 Committed template ids are recorded in `usage.json` to lightly boost repeated
 intent choices without storing typed text or application content.
-Candidate density, left/right paging, prompt visibility, and usage history are
-loaded from `~/Library/Application Support/AgentIME/settings.json`, with bundled
-defaults from `examples/settings.json`.
+Candidate density, compatibility paging shortcuts, prompt visibility, and usage
+history are loaded from
+`~/Library/Application Support/AgentIME/settings.json`, with bundled defaults
+from `examples/settings.json`. Fresh defaults keep Left/Right for composition
+cursor movement and use PageUp/PageDown for candidate paging; existing user
+settings can preserve the older Left/Right paging behavior until changed.
 Release details are in [docs/release.md](docs/release.md).
 
 ## Current Gaps

@@ -5,7 +5,7 @@ final class InputSettingsWindowController: NSWindowController {
 
     private let visibleLimitPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
     private let densityPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let leftRightPagingButton = NSButton(checkboxWithTitle: "启用候选翻页快捷键", target: nil, action: nil)
+    private let leftRightPagingButton = NSButton(checkboxWithTitle: "启用左右键和符号键翻页", target: nil, action: nil)
     private let promptCandidatesButton = NSButton(checkboxWithTitle: "显示 prompt 候选", target: nil, action: nil)
     private let usageHistoryButton = NSButton(checkboxWithTitle: "启用使用记忆", target: nil, action: nil)
     private let statusLabel = NSTextField(labelWithString: "")

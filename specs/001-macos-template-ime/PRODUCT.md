@@ -126,9 +126,12 @@ The current file-based settings surface lives at:
 ~/Library/Application Support/AgentIME/settings.json
 ```
 
-It controls visible candidate count, layout density, left/right paging, prompt
-candidate visibility, and usage-history enablement. The installer bundles a
-default `settings.json` for first launch.
+It controls visible candidate count, layout density, compatibility paging
+shortcuts, prompt candidate visibility, and usage-history enablement. The
+installer bundles a default `settings.json` for first launch. Fresh defaults
+keep Left/Right for composition cursor movement and use PageUp/PageDown for
+candidate paging; existing user settings can preserve older Left/Right paging
+behavior until changed.
 
 The input method menu should expose `AgentIME 设置...` so these behavior
 settings can be changed without manually editing JSON.
