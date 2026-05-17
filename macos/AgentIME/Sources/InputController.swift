@@ -8,6 +8,7 @@ final class InputController: IMKInputController {
         let eventNumber: Int
         let timestamp: TimeInterval
         let keyCode: UInt16
+        let route: InputDiagnostics.Route
         let command: HandledKeyCommand
     }
 
@@ -29,6 +30,9 @@ final class InputController: IMKInputController {
     private static let deleteCharacter = "\u{7F}"
     private static let forwardDeleteCharacter = "\u{F728}"
     private static let cancelSelector = NSSelectorFromString("cancel:")
+    private static let returnKeyCode = 36
+    private static let keypadEnterKeyCode = 76
+    private static let escapeKeyCode = 53
     private static let deleteKeyCode = 51
     private static let forwardDeleteKeyCode = 117
     private static let leftArrowKeyCode = 123
@@ -104,7 +108,14 @@ final class InputController: IMKInputController {
     }
 
     override func inputText(_ string: String!, key keyCode: Int, modifiers flags: Int, client sender: Any!) -> Bool {
-        handleInputText(string, key: keyCode, modifiers: flags, client: sender, route: .inputText)
+        handleInputText(
+            string,
+            key: keyCode,
+            modifiers: flags,
+            client: sender,
+            route: .inputText,
+            entryDetail: "overload=keyed string_state=\(diagnosticStringState(string))"
+        )
     }
 
     private func handleInputText(
@@ -112,7 +123,8 @@ final class InputController: IMKInputController {
         key keyCode: Int,
         modifiers flags: Int,
         client sender: Any!,
-        route: InputDiagnostics.Route
+        route: InputDiagnostics.Route,
+        entryDetail: String = "overload=delegated"
     ) -> Bool {
         if isSecureInputActive {
             diagnostics.record(
@@ -125,7 +137,34 @@ final class InputController: IMKInputController {
             return false
         }
 
+        traceRouteEntered(
+            route,
+            key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+            detail: "\(entryDetail) key_code=\(keyCode)"
+        )
+
+        if handleCompositionSpecialKeyByKeyCode(
+            keyCode,
+            modifiers: flags,
+            sender: sender,
+            route: route
+        ) {
+            traceRouteReturned(
+                route,
+                result: .handled,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                reason: "composition_special_key"
+            )
+            return true
+        }
+
         guard let string, !string.isEmpty else {
+            traceRouteReturned(
+                route,
+                result: .ignored,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                reason: "empty_string_no_composition_special_key"
+            )
             return false
         }
 
@@ -138,11 +177,24 @@ final class InputController: IMKInputController {
                 state: diagnosticState,
                 detail: .selectionIndex(selectionIndex)
             )
-            return commitVisibleCandidate(atDisplayIndex: selectionIndex, to: sender)
+            let didCommit = commitVisibleCandidate(atDisplayIndex: selectionIndex, to: sender)
+            traceRouteReturned(
+                route,
+                result: didCommit ? .handled : .ignored,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                reason: "number_selection"
+            )
+            return didCommit
         }
 
         if Self.enterCharacters.contains(string) {
             guard hasComposition else {
+                traceRouteReturned(
+                    route,
+                    result: .ignored,
+                    key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                    reason: "enter_without_composition"
+                )
                 return false
             }
             diagnostics.record(
@@ -152,12 +204,25 @@ final class InputController: IMKInputController {
                 key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
                 state: diagnosticState
             )
-            markCurrentKeyEvent(.commitOriginal)
-            return commitOriginalText(to: sender)
+            markCurrentKeyEvent(.commitOriginal, route: route, fallbackKeyCode: keyCode)
+            let didCommit = commitOriginalText(to: sender)
+            traceRouteReturned(
+                route,
+                result: didCommit ? .handled : .ignored,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                reason: "enter_commit_original"
+            )
+            return didCommit
         }
 
         if string == " " {
             guard hasComposition else {
+                traceRouteReturned(
+                    route,
+                    result: .ignored,
+                    key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                    reason: "space_without_composition"
+                )
                 return false
             }
             diagnostics.record(
@@ -167,11 +232,24 @@ final class InputController: IMKInputController {
                 key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
                 state: diagnosticState
             )
-            return commitSpace(to: sender)
+            let didCommit = commitSpace(to: sender)
+            traceRouteReturned(
+                route,
+                result: didCommit ? .handled : .ignored,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                reason: "space_commit"
+            )
+            return didCommit
         }
 
         if string == Self.escapeCharacter {
             guard hasComposition else {
+                traceRouteReturned(
+                    route,
+                    result: .ignored,
+                    key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                    reason: "escape_without_composition"
+                )
                 return false
             }
             diagnostics.record(
@@ -181,12 +259,25 @@ final class InputController: IMKInputController {
                 key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
                 state: diagnosticState
             )
-            markCurrentKeyEvent(.cancel)
-            return discardComposition(to: sender)
+            markCurrentKeyEvent(.cancel, route: route, fallbackKeyCode: keyCode)
+            let didDiscard = discardComposition(to: sender)
+            traceRouteReturned(
+                route,
+                result: didDiscard ? .handled : .ignored,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                reason: "escape_cancel"
+            )
+            return didDiscard
         }
 
         if string == Self.deleteCharacter {
             guard hasComposition else {
+                traceRouteReturned(
+                    route,
+                    result: .ignored,
+                    key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                    reason: "delete_char_without_composition"
+                )
                 return false
             }
             diagnostics.record(
@@ -196,12 +287,25 @@ final class InputController: IMKInputController {
                 key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
                 state: diagnosticState
             )
-            markCurrentKeyEvent(.deleteBackward)
-            return deleteBackward(to: sender)
+            markCurrentKeyEvent(.deleteBackward, route: route, fallbackKeyCode: keyCode)
+            let didDelete = deleteBackward(to: sender)
+            traceRouteReturned(
+                route,
+                result: didDelete ? .handled : .ignored,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                reason: "delete_char"
+            )
+            return didDelete
         }
 
         if string == Self.forwardDeleteCharacter {
             guard hasComposition else {
+                traceRouteReturned(
+                    route,
+                    result: .ignored,
+                    key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                    reason: "forward_delete_char_without_composition"
+                )
                 return false
             }
             diagnostics.record(
@@ -211,26 +315,64 @@ final class InputController: IMKInputController {
                 key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
                 state: diagnosticState
             )
-            markCurrentKeyEvent(.deleteForward)
-            return deleteForward(to: sender)
+            markCurrentKeyEvent(.deleteForward, route: route, fallbackKeyCode: keyCode)
+            let didDelete = deleteForward(to: sender)
+            traceRouteReturned(
+                route,
+                result: didDelete ? .handled : .ignored,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                reason: "forward_delete_char"
+            )
+            return didDelete
         }
 
         if handleNavigationIfNeeded(keyCode: keyCode, modifiers: flags, sender: sender, route: route) {
+            traceRouteReturned(
+                route,
+                result: .handled,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                reason: "navigation"
+            )
             return true
         }
 
         if pageCandidatesByTextShortcut(string, modifiers: flags, sender: sender, route: route) {
+            traceRouteReturned(
+                route,
+                result: .handled,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                reason: "paging_text_shortcut"
+            )
             return true
         }
 
         if isNonComposingKey(string, keyCode: keyCode) {
+            traceRouteReturned(
+                route,
+                result: .ignored,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                reason: "non_composing_key"
+            )
             return false
         }
 
         guard shouldCompose(string, modifiers: flags) else {
             if hasComposition {
-                _ = commitOriginalText(to: sender)
+                updateCandidatePanel(to: sender)
+                traceRouteReturned(
+                    route,
+                    result: .handled,
+                    key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                    reason: "unsupported_modifier_with_composition"
+                )
+                return true
             }
+            traceRouteReturned(
+                route,
+                result: .ignored,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                reason: "should_not_compose"
+            )
             return false
         }
 
@@ -243,6 +385,12 @@ final class InputController: IMKInputController {
             route: route,
             key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
             state: diagnosticState
+        )
+        traceRouteReturned(
+            route,
+            result: .handled,
+            key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+            reason: "composition_inserted"
         )
         return true
     }
@@ -263,6 +411,23 @@ final class InputController: IMKInputController {
             return false
         }
 
+        traceRouteEntered(
+            .handle,
+            key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+            detail: "event_number=\(event.eventNumber) string_state=\(diagnosticStringState(event.characters))"
+        )
+
+        if let command = handledKeyCommand(for: event),
+           consumeDuplicateHandledKeyEvent(command, event: event, route: .handle) {
+            traceRouteReturned(
+                .handle,
+                result: .handled,
+                key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                reason: "duplicate_consumed"
+            )
+            return true
+        }
+
         if hasComposition {
             switch Int(event.keyCode) {
             case Self.deleteKeyCode:
@@ -273,8 +438,15 @@ final class InputController: IMKInputController {
                     key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
                     state: diagnosticState
                 )
-                markHandledKeyEvent(.deleteBackward, event: event)
-                return deleteBackward(to: sender)
+                markHandledKeyEvent(.deleteBackward, event: event, route: .handle)
+                let didDelete = deleteBackward(to: sender)
+                traceRouteReturned(
+                    .handle,
+                    result: didDelete ? .handled : .ignored,
+                    key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                    reason: "delete_key"
+                )
+                return didDelete
             case Self.forwardDeleteKeyCode:
                 diagnostics.record(
                     .compositionDeleteForward,
@@ -283,8 +455,15 @@ final class InputController: IMKInputController {
                     key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
                     state: diagnosticState
                 )
-                markHandledKeyEvent(.deleteForward, event: event)
-                return deleteForward(to: sender)
+                markHandledKeyEvent(.deleteForward, event: event, route: .handle)
+                let didDelete = deleteForward(to: sender)
+                traceRouteReturned(
+                    .handle,
+                    result: didDelete ? .handled : .ignored,
+                    key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                    reason: "forward_delete_key"
+                )
+                return didDelete
             case Self.rightArrowKeyCode:
                 diagnostics.record(
                     .compositionCursorMoved,
@@ -294,8 +473,15 @@ final class InputController: IMKInputController {
                     state: diagnosticState,
                     detail: .movement(.forward)
                 )
-                markHandledKeyEvent(.moveRight, event: event)
-                return moveHorizontally(delta: 1, modifiers: event.modifierFlags, sender: sender)
+                markHandledKeyEvent(.moveRight, event: event, route: .handle)
+                let didMove = moveHorizontally(delta: 1, modifiers: event.modifierFlags, sender: sender)
+                traceRouteReturned(
+                    .handle,
+                    result: didMove ? .handled : .ignored,
+                    key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                    reason: "move_right_key"
+                )
+                return didMove
             case Self.leftArrowKeyCode:
                 diagnostics.record(
                     .compositionCursorMoved,
@@ -305,10 +491,23 @@ final class InputController: IMKInputController {
                     state: diagnosticState,
                     detail: .movement(.backward)
                 )
-                markHandledKeyEvent(.moveLeft, event: event)
-                return moveHorizontally(delta: -1, modifiers: event.modifierFlags, sender: sender)
+                markHandledKeyEvent(.moveLeft, event: event, route: .handle)
+                let didMove = moveHorizontally(delta: -1, modifiers: event.modifierFlags, sender: sender)
+                traceRouteReturned(
+                    .handle,
+                    result: didMove ? .handled : .ignored,
+                    key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                    reason: "move_left_key"
+                )
+                return didMove
             case Self.downArrowKeyCode:
                 guard visibleCandidates.isEmpty == false else {
+                    traceRouteReturned(
+                        .handle,
+                        result: .handled,
+                        key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                        reason: "move_down_no_visible_candidates"
+                    )
                     return true
                 }
                 diagnostics.record(
@@ -319,11 +518,23 @@ final class InputController: IMKInputController {
                     state: diagnosticState,
                     detail: .movement(.forward)
                 )
-                markHandledKeyEvent(.moveDown, event: event)
+                markHandledKeyEvent(.moveDown, event: event, route: .handle)
                 moveSelection(delta: 1)
+                traceRouteReturned(
+                    .handle,
+                    result: .handled,
+                    key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                    reason: "move_down_key"
+                )
                 return true
             case Self.upArrowKeyCode:
                 guard visibleCandidates.isEmpty == false else {
+                    traceRouteReturned(
+                        .handle,
+                        result: .handled,
+                        key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                        reason: "move_up_no_visible_candidates"
+                    )
                     return true
                 }
                 diagnostics.record(
@@ -334,8 +545,14 @@ final class InputController: IMKInputController {
                     state: diagnosticState,
                     detail: .movement(.backward)
                 )
-                markHandledKeyEvent(.moveUp, event: event)
+                markHandledKeyEvent(.moveUp, event: event, route: .handle)
                 moveSelection(delta: -1)
+                traceRouteReturned(
+                    .handle,
+                    result: .handled,
+                    key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                    reason: "move_up_key"
+                )
                 return true
             case Self.pageDownKeyCode:
                 diagnostics.record(
@@ -346,9 +563,15 @@ final class InputController: IMKInputController {
                     state: diagnosticState,
                     detail: .movement(.forward)
                 )
-                markHandledKeyEvent(.pageDown, event: event)
+                markHandledKeyEvent(.pageDown, event: event, route: .handle)
                 pageCandidates(delta: 1)
                 updateCandidatePanel(to: sender)
+                traceRouteReturned(
+                    .handle,
+                    result: .handled,
+                    key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                    reason: "page_down_key"
+                )
                 return true
             case Self.pageUpKeyCode:
                 diagnostics.record(
@@ -359,9 +582,15 @@ final class InputController: IMKInputController {
                     state: diagnosticState,
                     detail: .movement(.backward)
                 )
-                markHandledKeyEvent(.pageUp, event: event)
+                markHandledKeyEvent(.pageUp, event: event, route: .handle)
                 pageCandidates(delta: -1)
                 updateCandidatePanel(to: sender)
+                traceRouteReturned(
+                    .handle,
+                    result: .handled,
+                    key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                    reason: "page_up_key"
+                )
                 return true
             default:
                 break
@@ -369,6 +598,12 @@ final class InputController: IMKInputController {
         }
 
         guard let string = event.characters, string.isEmpty == false else {
+            traceRouteReturned(
+                .handle,
+                result: .ignored,
+                key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                reason: "empty_event_characters"
+            )
             return false
         }
 
@@ -380,8 +615,15 @@ final class InputController: IMKInputController {
                 key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
                 state: diagnosticState
             )
-            markHandledKeyEvent(.commitOriginal, event: event)
-            return commitOriginalText(to: sender)
+            markHandledKeyEvent(.commitOriginal, event: event, route: .handle)
+            let didCommit = commitOriginalText(to: sender)
+            traceRouteReturned(
+                .handle,
+                result: didCommit ? .handled : .ignored,
+                key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                reason: "enter_commit_original"
+            )
+            return didCommit
         }
 
         if hasComposition, string == Self.escapeCharacter {
@@ -392,8 +634,15 @@ final class InputController: IMKInputController {
                 key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
                 state: diagnosticState
             )
-            markHandledKeyEvent(.cancel, event: event)
-            return discardComposition(to: sender)
+            markHandledKeyEvent(.cancel, event: event, route: .handle)
+            let didDiscard = discardComposition(to: sender)
+            traceRouteReturned(
+                .handle,
+                result: didDiscard ? .handled : .ignored,
+                key: diagnosticKeyDescriptor(keyCode: Int(event.keyCode), modifiers: event.modifierFlags),
+                reason: "escape_cancel"
+            )
+            return didDiscard
         }
 
         return handleInputText(
@@ -401,12 +650,21 @@ final class InputController: IMKInputController {
             key: Int(event.keyCode),
             modifiers: Int(event.modifierFlags.rawValue),
             client: sender,
-            route: .handle
+            route: .handle,
+            entryDetail: "delegated_from_handle string_state=\(diagnosticStringState(string))"
         )
     }
 
     override func inputText(_ string: String!, client sender: Any!) -> Bool {
-        inputText(string, key: 0, modifiers: 0, client: sender)
+        let event = NSApp.currentEvent
+        return handleInputText(
+            string,
+            key: event.map { Int($0.keyCode) } ?? 0,
+            modifiers: event.map { Int($0.modifierFlags.rawValue) } ?? 0,
+            client: sender,
+            route: .inputText,
+            entryDetail: "overload=unkeyed string_state=\(diagnosticStringState(string)) event_present=\(event != nil)"
+        )
     }
 
     override func recognizedEvents(_ sender: Any!) -> Int {
@@ -425,11 +683,32 @@ final class InputController: IMKInputController {
             return false
         }
 
+        traceRouteEntered(
+            .didCommand,
+            key: diagnosticKeyDescriptorForCurrentEvent(),
+            detail: "selector=\(aSelector.map { NSStringFromSelector($0) } ?? "nil")"
+        )
+
         switch aSelector {
         case #selector(NSResponder.insertNewline(_:)),
             #selector(NSResponder.insertLineBreak(_:)):
             if consumeDuplicateCommand(.commitOriginal) {
+                traceRouteReturned(
+                    .didCommand,
+                    result: .handled,
+                    key: diagnosticKeyDescriptorForCurrentEvent(),
+                    reason: "duplicate_commit_original"
+                )
                 return true
+            }
+            guard hasComposition else {
+                traceRouteReturned(
+                    .didCommand,
+                    result: .ignored,
+                    key: diagnosticKeyDescriptorForCurrentEvent(),
+                    reason: "insert_newline_without_composition"
+                )
+                return false
             }
             diagnostics.record(
                 .originalCommitted,
@@ -438,10 +717,33 @@ final class InputController: IMKInputController {
                 key: diagnosticKeyDescriptorForCurrentEvent(),
                 state: diagnosticState
             )
-            return commitOriginalText(to: sender)
+            markCurrentKeyEvent(.commitOriginal, route: .didCommand, fallbackKeyCode: Self.returnKeyCode)
+            let didCommit = commitOriginalText(to: sender)
+            traceRouteReturned(
+                .didCommand,
+                result: didCommit ? .handled : .ignored,
+                key: diagnosticKeyDescriptorForCurrentEvent(),
+                reason: "insert_newline_commit_original"
+            )
+            return didCommit
         case #selector(NSResponder.deleteBackward(_:)):
             if consumeDuplicateCommand(.deleteBackward) {
+                traceRouteReturned(
+                    .didCommand,
+                    result: .handled,
+                    key: diagnosticKeyDescriptorForCurrentEvent(),
+                    reason: "duplicate_delete_backward"
+                )
                 return true
+            }
+            guard hasComposition else {
+                traceRouteReturned(
+                    .didCommand,
+                    result: .ignored,
+                    key: diagnosticKeyDescriptorForCurrentEvent(),
+                    reason: "delete_backward_without_composition"
+                )
+                return false
             }
             diagnostics.record(
                 .compositionDeleteBackward,
@@ -450,10 +752,33 @@ final class InputController: IMKInputController {
                 key: diagnosticKeyDescriptorForCurrentEvent(),
                 state: diagnosticState
             )
-            return deleteBackward(to: sender)
+            markCurrentKeyEvent(.deleteBackward, route: .didCommand, fallbackKeyCode: Self.deleteKeyCode)
+            let didDelete = deleteBackward(to: sender)
+            traceRouteReturned(
+                .didCommand,
+                result: didDelete ? .handled : .ignored,
+                key: diagnosticKeyDescriptorForCurrentEvent(),
+                reason: "delete_backward"
+            )
+            return didDelete
         case #selector(NSResponder.deleteForward(_:)):
             if consumeDuplicateCommand(.deleteForward) {
+                traceRouteReturned(
+                    .didCommand,
+                    result: .handled,
+                    key: diagnosticKeyDescriptorForCurrentEvent(),
+                    reason: "duplicate_delete_forward"
+                )
                 return true
+            }
+            guard hasComposition else {
+                traceRouteReturned(
+                    .didCommand,
+                    result: .ignored,
+                    key: diagnosticKeyDescriptorForCurrentEvent(),
+                    reason: "delete_forward_without_composition"
+                )
+                return false
             }
             diagnostics.record(
                 .compositionDeleteForward,
@@ -462,11 +787,34 @@ final class InputController: IMKInputController {
                 key: diagnosticKeyDescriptorForCurrentEvent(),
                 state: diagnosticState
             )
-            return deleteForward(to: sender)
+            markCurrentKeyEvent(.deleteForward, route: .didCommand, fallbackKeyCode: Self.forwardDeleteKeyCode)
+            let didDelete = deleteForward(to: sender)
+            traceRouteReturned(
+                .didCommand,
+                result: didDelete ? .handled : .ignored,
+                key: diagnosticKeyDescriptorForCurrentEvent(),
+                reason: "delete_forward"
+            )
+            return didDelete
         case #selector(NSResponder.cancelOperation(_:)),
             Self.cancelSelector:
             if consumeDuplicateCommand(.cancel) {
+                traceRouteReturned(
+                    .didCommand,
+                    result: .handled,
+                    key: diagnosticKeyDescriptorForCurrentEvent(),
+                    reason: "duplicate_cancel"
+                )
                 return true
+            }
+            guard hasComposition else {
+                traceRouteReturned(
+                    .didCommand,
+                    result: .ignored,
+                    key: diagnosticKeyDescriptorForCurrentEvent(),
+                    reason: "cancel_without_composition"
+                )
+                return false
             }
             diagnostics.record(
                 .compositionCanceled,
@@ -475,20 +823,49 @@ final class InputController: IMKInputController {
                 key: diagnosticKeyDescriptorForCurrentEvent(),
                 state: diagnosticState
             )
-            return discardComposition(to: sender)
+            markCurrentKeyEvent(.cancel, route: .didCommand, fallbackKeyCode: Self.escapeKeyCode)
+            let didDiscard = discardComposition(to: sender)
+            traceRouteReturned(
+                .didCommand,
+                result: didDiscard ? .handled : .ignored,
+                key: diagnosticKeyDescriptorForCurrentEvent(),
+                reason: "cancel"
+            )
+            return didDiscard
         case #selector(NSResponder.moveDown(_:)):
             if consumeDuplicateCommand(.moveDown) {
+                traceRouteReturned(.didCommand, result: .handled, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "duplicate_move_down")
                 return true
             }
-            return moveSelectionByCommand(delta: 1)
+            guard hasComposition else {
+                traceRouteReturned(.didCommand, result: .ignored, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "move_down_without_composition")
+                return false
+            }
+            markCurrentKeyEvent(.moveDown, route: .didCommand, fallbackKeyCode: Self.downArrowKeyCode)
+            let didMove = moveSelectionByCommand(delta: 1)
+            traceRouteReturned(.didCommand, result: didMove ? .handled : .ignored, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "move_down")
+            return didMove
         case #selector(NSResponder.moveUp(_:)):
             if consumeDuplicateCommand(.moveUp) {
+                traceRouteReturned(.didCommand, result: .handled, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "duplicate_move_up")
                 return true
             }
-            return moveSelectionByCommand(delta: -1)
+            guard hasComposition else {
+                traceRouteReturned(.didCommand, result: .ignored, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "move_up_without_composition")
+                return false
+            }
+            markCurrentKeyEvent(.moveUp, route: .didCommand, fallbackKeyCode: Self.upArrowKeyCode)
+            let didMove = moveSelectionByCommand(delta: -1)
+            traceRouteReturned(.didCommand, result: didMove ? .handled : .ignored, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "move_up")
+            return didMove
         case #selector(NSResponder.moveRight(_:)):
             if consumeDuplicateCommand(.moveRight) {
+                traceRouteReturned(.didCommand, result: .handled, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "duplicate_move_right")
                 return true
+            }
+            guard hasComposition else {
+                traceRouteReturned(.didCommand, result: .ignored, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "move_right_without_composition")
+                return false
             }
             diagnostics.record(
                 .compositionCursorMoved,
@@ -498,10 +875,18 @@ final class InputController: IMKInputController {
                 state: diagnosticState,
                 detail: .movement(.forward)
             )
-            return moveHorizontally(delta: 1, modifiers: modifierFlagsForCurrentEvent(), sender: sender)
+            markCurrentKeyEvent(.moveRight, route: .didCommand, fallbackKeyCode: Self.rightArrowKeyCode)
+            let didMove = moveHorizontally(delta: 1, modifiers: modifierFlagsForCurrentEvent(), sender: sender)
+            traceRouteReturned(.didCommand, result: didMove ? .handled : .ignored, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "move_right")
+            return didMove
         case #selector(NSResponder.moveLeft(_:)):
             if consumeDuplicateCommand(.moveLeft) {
+                traceRouteReturned(.didCommand, result: .handled, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "duplicate_move_left")
                 return true
+            }
+            guard hasComposition else {
+                traceRouteReturned(.didCommand, result: .ignored, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "move_left_without_composition")
+                return false
             }
             diagnostics.record(
                 .compositionCursorMoved,
@@ -511,35 +896,66 @@ final class InputController: IMKInputController {
                 state: diagnosticState,
                 detail: .movement(.backward)
             )
-            return moveHorizontally(delta: -1, modifiers: modifierFlagsForCurrentEvent(), sender: sender)
+            markCurrentKeyEvent(.moveLeft, route: .didCommand, fallbackKeyCode: Self.leftArrowKeyCode)
+            let didMove = moveHorizontally(delta: -1, modifiers: modifierFlagsForCurrentEvent(), sender: sender)
+            traceRouteReturned(.didCommand, result: didMove ? .handled : .ignored, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "move_left")
+            return didMove
         case #selector(NSResponder.pageDown(_:)):
             if consumeDuplicateCommand(.pageDown) {
+                traceRouteReturned(.didCommand, result: .handled, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "duplicate_page_down")
                 return true
             }
-            return pageCandidatesByCommand(delta: 1, sender: sender)
+            guard hasComposition else {
+                traceRouteReturned(.didCommand, result: .ignored, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "page_down_without_composition")
+                return false
+            }
+            markCurrentKeyEvent(.pageDown, route: .didCommand, fallbackKeyCode: Self.pageDownKeyCode)
+            let didPage = pageCandidatesByCommand(delta: 1, sender: sender)
+            traceRouteReturned(.didCommand, result: didPage ? .handled : .ignored, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "page_down")
+            return didPage
         case #selector(NSResponder.pageUp(_:)):
             if consumeDuplicateCommand(.pageUp) {
+                traceRouteReturned(.didCommand, result: .handled, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "duplicate_page_up")
                 return true
             }
-            return pageCandidatesByCommand(delta: -1, sender: sender)
+            guard hasComposition else {
+                traceRouteReturned(.didCommand, result: .ignored, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "page_up_without_composition")
+                return false
+            }
+            markCurrentKeyEvent(.pageUp, route: .didCommand, fallbackKeyCode: Self.pageUpKeyCode)
+            let didPage = pageCandidatesByCommand(delta: -1, sender: sender)
+            traceRouteReturned(.didCommand, result: didPage ? .handled : .ignored, key: diagnosticKeyDescriptorForCurrentEvent(), reason: "page_up")
+            return didPage
         case #selector(NSResponder.deleteToBeginningOfLine(_:)),
             #selector(NSResponder.deleteToBeginningOfParagraph(_:)),
             #selector(NSResponder.deleteToEndOfLine(_:)),
             #selector(NSResponder.deleteToEndOfParagraph(_:)),
             #selector(NSResponder.deleteWordBackward(_:)),
             #selector(NSResponder.deleteWordForward(_:)):
+            traceRouteReturned(
+                .didCommand,
+                result: hasComposition ? .handled : .ignored,
+                key: diagnosticKeyDescriptorForCurrentEvent(),
+                reason: "bulk_delete_command"
+            )
             return hasComposition
         default:
+            traceRouteReturned(
+                .didCommand,
+                result: .ignored,
+                key: diagnosticKeyDescriptorForCurrentEvent(),
+                reason: "unhandled_selector"
+            )
             return false
         }
     }
 
     override func composedString(_ sender: Any!) -> Any! {
-        composition
+        Self.usesInlineMarkedText ? composition : ""
     }
 
     override func originalString(_ sender: Any!) -> NSAttributedString! {
-        NSAttributedString(string: composition)
+        NSAttributedString(string: Self.usesInlineMarkedText ? composition : "")
     }
 
     override func commitComposition(_ sender: Any!) {
@@ -564,17 +980,17 @@ final class InputController: IMKInputController {
     }
 
     override func activateServer(_ sender: Any!) {
+        traceRouteEntered(.lifecycle, detail: "callback=activate_server")
         resetSession()
         diagnostics.record(.serverActivated, route: .lifecycle, state: diagnosticState)
+        traceRouteReturned(.lifecycle, result: .handled, reason: "activate_server_reset")
     }
 
     override func deactivateServer(_ sender: Any!) {
-        if hasComposition {
-            _ = commitOriginalText(to: sender)
-        } else {
-            resetSession()
-        }
+        traceRouteEntered(.lifecycle, detail: "callback=deactivate_server")
+        discardCompositionForLifecycle(to: sender)
         diagnostics.record(.serverDeactivated, route: .lifecycle, state: diagnosticState)
+        traceRouteReturned(.lifecycle, result: .handled, reason: "deactivate_server_discard")
     }
 
     override func candidates(_ sender: Any!) -> [Any]! {
@@ -658,12 +1074,10 @@ final class InputController: IMKInputController {
     }
 
     override func inputControllerWillClose() {
-        if hasComposition {
-            _ = commitOriginalText(to: client())
-        } else {
-            resetSession()
-        }
+        traceRouteEntered(.lifecycle, detail: "callback=input_controller_will_close")
+        discardCompositionForLifecycle(to: client())
         diagnostics.record(.controllerClosed, route: .lifecycle, state: diagnosticState)
+        traceRouteReturned(.lifecycle, result: .handled, reason: "controller_close_discard")
     }
 
     private func shouldCompose(_ string: String, modifiers flags: Int) -> Bool {
@@ -717,7 +1131,7 @@ final class InputController: IMKInputController {
                 key: key,
                 state: diagnosticState
             )
-            markCurrentKeyEvent(.moveDown)
+            markCurrentKeyEvent(.moveDown, route: route, fallbackKeyCode: keyCode)
             moveSelection(delta: 1)
             return true
         case Self.upArrowKeyCode:
@@ -731,7 +1145,7 @@ final class InputController: IMKInputController {
                 key: key,
                 state: diagnosticState
             )
-            markCurrentKeyEvent(.moveUp)
+            markCurrentKeyEvent(.moveUp, route: route, fallbackKeyCode: keyCode)
             moveSelection(delta: -1)
             return true
         case Self.rightArrowKeyCode:
@@ -742,7 +1156,7 @@ final class InputController: IMKInputController {
                 key: key,
                 state: diagnosticState
             )
-            markCurrentKeyEvent(.moveRight)
+            markCurrentKeyEvent(.moveRight, route: route, fallbackKeyCode: keyCode)
             return moveHorizontally(delta: 1, modifiers: NSEvent.ModifierFlags(rawValue: UInt(flags)), sender: sender)
         case Self.leftArrowKeyCode:
             diagnostics.record(
@@ -752,7 +1166,7 @@ final class InputController: IMKInputController {
                 key: key,
                 state: diagnosticState
             )
-            markCurrentKeyEvent(.moveLeft)
+            markCurrentKeyEvent(.moveLeft, route: route, fallbackKeyCode: keyCode)
             return moveHorizontally(delta: -1, modifiers: NSEvent.ModifierFlags(rawValue: UInt(flags)), sender: sender)
         case Self.pageDownKeyCode:
             diagnostics.record(
@@ -762,7 +1176,7 @@ final class InputController: IMKInputController {
                 key: key,
                 state: diagnosticState
             )
-            markCurrentKeyEvent(.pageDown)
+            markCurrentKeyEvent(.pageDown, route: route, fallbackKeyCode: keyCode)
             pageCandidates(delta: 1)
             updateCandidatePanel(to: sender)
             return true
@@ -774,11 +1188,71 @@ final class InputController: IMKInputController {
                 key: key,
                 state: diagnosticState
             )
-            markCurrentKeyEvent(.pageUp)
+            markCurrentKeyEvent(.pageUp, route: route, fallbackKeyCode: keyCode)
             pageCandidates(delta: -1)
             updateCandidatePanel(to: sender)
             return true
         default:
+            return false
+        }
+    }
+
+    private func handleCompositionSpecialKeyByKeyCode(
+        _ keyCode: Int,
+        modifiers flags: Int,
+        sender: Any!,
+        route: InputDiagnostics.Route
+    ) -> Bool {
+        guard hasComposition else {
+            return false
+        }
+
+        switch keyCode {
+        case Self.deleteKeyCode:
+            diagnostics.record(
+                .compositionDeleteBackward,
+                result: .observed,
+                route: route,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                state: diagnosticState
+            )
+            markCurrentKeyEvent(.deleteBackward, route: route, fallbackKeyCode: keyCode)
+            return deleteBackward(to: sender)
+        case Self.forwardDeleteKeyCode:
+            diagnostics.record(
+                .compositionDeleteForward,
+                result: .observed,
+                route: route,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                state: diagnosticState
+            )
+            markCurrentKeyEvent(.deleteForward, route: route, fallbackKeyCode: keyCode)
+            return deleteForward(to: sender)
+        case Self.returnKeyCode, Self.keypadEnterKeyCode:
+            diagnostics.record(
+                .originalCommitted,
+                result: .observed,
+                route: route,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                state: diagnosticState
+            )
+            markCurrentKeyEvent(.commitOriginal, route: route, fallbackKeyCode: keyCode)
+            return commitOriginalText(to: sender)
+        case Self.escapeKeyCode:
+            diagnostics.record(
+                .compositionCanceled,
+                result: .observed,
+                route: route,
+                key: diagnosticKeyDescriptor(keyCode: keyCode, modifiers: flags),
+                state: diagnosticState
+            )
+            markCurrentKeyEvent(.cancel, route: route, fallbackKeyCode: keyCode)
+            return discardComposition(to: sender)
+        default:
+            if let command = handledKeyCommand(forKeyCode: keyCode),
+               consumeDuplicateHandledKeyEvent(command, event: NSApp.currentEvent, route: route) {
+                return true
+            }
             return false
         }
     }
@@ -819,13 +1293,63 @@ final class InputController: IMKInputController {
         return diagnosticState
     }
 
+    private func traceRouteEntered(
+        _ route: InputDiagnostics.Route,
+        key: InputDiagnostics.KeyDescriptor? = nil,
+        detail: String
+    ) {
+        diagnostics.record(
+            .routeEntered,
+            result: .observed,
+            route: route,
+            key: key,
+            state: diagnosticState,
+            detail: .trace(detail)
+        )
+    }
+
+    private func traceRouteReturned(
+        _ route: InputDiagnostics.Route,
+        result: InputDiagnostics.Result,
+        key: InputDiagnostics.KeyDescriptor? = nil,
+        reason: String
+    ) {
+        diagnostics.record(
+            .routeReturned,
+            result: result,
+            route: route,
+            key: key,
+            state: diagnosticState,
+            detail: .trace("reason=\(reason)")
+        )
+    }
+
+    private func diagnosticStringState(_ string: String?) -> String {
+        guard let string else {
+            return "nil"
+        }
+
+        return string.isEmpty ? "empty" : "non_empty length=\(string.count)"
+    }
+
     private func modifierFlagsForCurrentEvent() -> NSEvent.ModifierFlags {
         NSApp.currentEvent?.modifierFlags ?? []
     }
 
     private func moveSelectionByCommand(delta: Int) -> Bool {
-        guard hasComposition, visibleCandidates.isEmpty == false else {
+        guard hasComposition else {
             return false
+        }
+
+        guard visibleCandidates.isEmpty == false else {
+            diagnostics.record(
+                .candidateSelectionChanged,
+                result: .ignored,
+                route: .didCommand,
+                state: diagnosticState,
+                detail: .movement(InputDiagnostics.Direction(delta: delta))
+            )
+            return true
         }
 
         diagnostics.record(
@@ -998,6 +1522,82 @@ final class InputController: IMKInputController {
         }
     }
 
+    private func handledKeyCommand(for event: NSEvent) -> HandledKeyCommand? {
+        if let string = event.characters,
+           let command = handledKeyCommand(for: string, keyCode: Int(event.keyCode)) {
+            return command
+        }
+
+        switch Int(event.keyCode) {
+        case Self.returnKeyCode, Self.keypadEnterKeyCode:
+            return .commitOriginal
+        case Self.escapeKeyCode:
+            return .cancel
+        case Self.deleteKeyCode:
+            return .deleteBackward
+        case Self.forwardDeleteKeyCode:
+            return .deleteForward
+        case Self.leftArrowKeyCode:
+            return .moveLeft
+        case Self.rightArrowKeyCode:
+            return .moveRight
+        case Self.downArrowKeyCode:
+            return .moveDown
+        case Self.upArrowKeyCode:
+            return .moveUp
+        case Self.pageUpKeyCode:
+            return .pageUp
+        case Self.pageDownKeyCode:
+            return .pageDown
+        default:
+            return nil
+        }
+    }
+
+    private func handledKeyCommand(for string: String, keyCode: Int) -> HandledKeyCommand? {
+        if Self.enterCharacters.contains(string) {
+            return .commitOriginal
+        }
+        if string == Self.escapeCharacter {
+            return .cancel
+        }
+        if string == Self.deleteCharacter {
+            return .deleteBackward
+        }
+        if string == Self.forwardDeleteCharacter {
+            return .deleteForward
+        }
+
+        return handledKeyCommand(forKeyCode: keyCode)
+    }
+
+    private func handledKeyCommand(forKeyCode keyCode: Int) -> HandledKeyCommand? {
+        switch keyCode {
+        case Self.returnKeyCode, Self.keypadEnterKeyCode:
+            return .commitOriginal
+        case Self.escapeKeyCode:
+            return .cancel
+        case Self.deleteKeyCode:
+            return .deleteBackward
+        case Self.forwardDeleteKeyCode:
+            return .deleteForward
+        case Self.leftArrowKeyCode:
+            return .moveLeft
+        case Self.rightArrowKeyCode:
+            return .moveRight
+        case Self.downArrowKeyCode:
+            return .moveDown
+        case Self.upArrowKeyCode:
+            return .moveUp
+        case Self.pageUpKeyCode:
+            return .pageUp
+        case Self.pageDownKeyCode:
+            return .pageDown
+        default:
+            return nil
+        }
+    }
+
     private var isSecureInputActive: Bool {
         IsSecureEventInputEnabled()
     }
@@ -1012,50 +1612,76 @@ final class InputController: IMKInputController {
         diagnostics.record(.secureInputReset, result: .handled, state: secureInputDiagnosticState)
     }
 
-    private func markCurrentKeyEvent(_ command: HandledKeyCommand) {
+    private func markCurrentKeyEvent(
+        _ command: HandledKeyCommand,
+        route: InputDiagnostics.Route,
+        fallbackKeyCode: Int
+    ) {
         guard let event = NSApp.currentEvent else {
+            markHandledKeyEvent(command, keyCode: fallbackKeyCode, route: route)
             return
         }
 
-        markHandledKeyEvent(command, event: event)
+        markHandledKeyEvent(command, event: event, route: route)
     }
 
-    private func markHandledKeyEvent(_ command: HandledKeyCommand, event: NSEvent) {
+    private func markHandledKeyEvent(_ command: HandledKeyCommand, event: NSEvent, route: InputDiagnostics.Route) {
         lastHandledKeyEvent = HandledKeyEvent(
             eventNumber: event.eventNumber,
             timestamp: event.timestamp,
             keyCode: event.keyCode,
+            route: route,
+            command: command
+        )
+    }
+
+    private func markHandledKeyEvent(_ command: HandledKeyCommand, keyCode: Int, route: InputDiagnostics.Route) {
+        lastHandledKeyEvent = HandledKeyEvent(
+            eventNumber: -1,
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            keyCode: UInt16(max(0, keyCode)),
+            route: route,
             command: command
         )
     }
 
     private func consumeDuplicateCommand(_ command: HandledKeyCommand) -> Bool {
-        guard let currentEvent = NSApp.currentEvent,
-              let lastHandledKeyEvent else {
+        consumeDuplicateHandledKeyEvent(command, event: NSApp.currentEvent, route: .didCommand)
+    }
+
+    private func consumeDuplicateHandledKeyEvent(
+        _ command: HandledKeyCommand,
+        event currentEvent: NSEvent?,
+        route: InputDiagnostics.Route
+    ) -> Bool {
+        guard let currentEvent, let lastHandledKeyEvent else {
             return false
         }
 
-        self.lastHandledKeyEvent = nil
         guard lastHandledKeyEvent.command == command else {
+            clearStaleHandledKeyEvent(relativeTo: currentEvent)
             diagnostics.record(
                 .duplicateCommandRejected,
                 result: .ignored,
-                route: .didCommand,
-                key: diagnosticKeyDescriptorForCurrentEvent(),
+                route: route,
+                key: diagnosticKeyDescriptor(keyCode: Int(currentEvent.keyCode), modifiers: currentEvent.modifierFlags),
                 state: diagnosticState
             )
             return false
         }
 
-        let didConsume = lastHandledKeyEvent.eventNumber == currentEvent.eventNumber
-            || abs(lastHandledKeyEvent.timestamp - currentEvent.timestamp) < 0.001
-            || (lastHandledKeyEvent.keyCode == currentEvent.keyCode
-                && abs(lastHandledKeyEvent.timestamp - currentEvent.timestamp) < 0.02)
+        guard lastHandledKeyEvent.route != route else {
+            clearStaleHandledKeyEvent(relativeTo: currentEvent)
+            return false
+        }
+
+        let didConsume = isSamePhysicalKeyEvent(lastHandledKeyEvent, as: currentEvent)
         if didConsume {
+            self.lastHandledKeyEvent = nil
             diagnostics.record(
                 .duplicateCommandConsumed,
                 result: .handled,
-                route: .didCommand,
+                route: route,
                 key: diagnosticKeyDescriptor(
                     keyCode: Int(currentEvent.keyCode),
                     modifiers: currentEvent.modifierFlags
@@ -1063,15 +1689,32 @@ final class InputController: IMKInputController {
                 state: diagnosticState
             )
         } else {
+            clearStaleHandledKeyEvent(relativeTo: currentEvent)
             diagnostics.record(
                 .duplicateCommandRejected,
                 result: .ignored,
-                route: .didCommand,
-                key: diagnosticKeyDescriptorForCurrentEvent(),
+                route: route,
+                key: diagnosticKeyDescriptor(keyCode: Int(currentEvent.keyCode), modifiers: currentEvent.modifierFlags),
                 state: diagnosticState
             )
         }
         return didConsume
+    }
+
+    private func isSamePhysicalKeyEvent(_ handled: HandledKeyEvent, as currentEvent: NSEvent) -> Bool {
+        handled.eventNumber == currentEvent.eventNumber
+            || abs(handled.timestamp - currentEvent.timestamp) < 0.001
+            || (handled.keyCode == currentEvent.keyCode
+                && abs(handled.timestamp - currentEvent.timestamp) < 0.02)
+    }
+
+    private func clearStaleHandledKeyEvent(relativeTo currentEvent: NSEvent) {
+        guard let lastHandledKeyEvent,
+              abs(lastHandledKeyEvent.timestamp - currentEvent.timestamp) > 0.25 else {
+            return
+        }
+
+        self.lastHandledKeyEvent = nil
     }
 
     private func deleteBackward(to sender: Any!) -> Bool {
@@ -1362,6 +2005,11 @@ final class InputController: IMKInputController {
         resetSession()
         diagnostics.record(.compositionCanceled, result: .handled, state: diagnosticState)
         return true
+    }
+
+    private func discardCompositionForLifecycle(to sender: Any!) {
+        clearMarkedText(to: sender)
+        resetSession()
     }
 
     private func updateMarkedText(to sender: Any!) {

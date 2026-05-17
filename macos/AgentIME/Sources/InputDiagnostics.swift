@@ -8,6 +8,8 @@ final class InputDiagnostics {
         case controllerClosed = "controller_closed"
         case settingsApplied = "settings_applied"
         case secureInputReset = "secure_input_reset"
+        case routeEntered = "route_entered"
+        case routeReturned = "route_returned"
         case duplicateCommandConsumed = "duplicate_command_consumed"
         case duplicateCommandRejected = "duplicate_command_rejected"
         case compositionInserted = "composition_inserted"
@@ -96,6 +98,7 @@ final class InputDiagnostics {
         case selectionIndex(Int)
         case suffixApplied(Bool)
         case settings(SettingsSnapshot)
+        case trace(String)
 
         var description: String {
             switch self {
@@ -111,6 +114,8 @@ final class InputDiagnostics {
                 return "suffix_applied=\(isApplied)"
             case let .settings(settings):
                 return settings.description
+            case let .trace(trace):
+                return trace
             }
         }
     }
@@ -223,16 +228,36 @@ final class InputDiagnostics {
     private static let defaultCapacity = 200
     private static let numberSelectionKeyCodes: Set<Int> = [18, 19, 20, 21, 23, 22, 26, 28, 25]
 
+    private final class Store {
+        let lock = NSLock()
+        var startedAt = ProcessInfo.processInfo.systemUptime
+        var breadcrumbs: [Breadcrumb] = []
+        var nextSequence = 1
+        var isEnabled = false
+    }
+
+    private static let store = Store()
+
     private let capacity: Int
-    private let startedAt = ProcessInfo.processInfo.systemUptime
-    private let lock = NSLock()
-    private var breadcrumbs: [Breadcrumb] = []
-    private var nextSequence = 1
-    var isEnabled: Bool
+    var isEnabled: Bool {
+        get {
+            Self.store.lock.lock()
+            let enabled = Self.store.isEnabled
+            Self.store.lock.unlock()
+            return enabled
+        }
+        set {
+            Self.store.lock.lock()
+            Self.store.isEnabled = newValue
+            Self.store.lock.unlock()
+        }
+    }
 
     init(capacity: Int = InputDiagnostics.defaultCapacity, isEnabled: Bool = false) {
         self.capacity = max(1, capacity)
-        self.isEnabled = isEnabled
+        Self.store.lock.lock()
+        Self.store.isEnabled = isEnabled
+        Self.store.lock.unlock()
     }
 
     func record(
@@ -243,16 +268,17 @@ final class InputDiagnostics {
         state: @autoclosure () -> State,
         detail: Detail = .none
     ) {
-        guard isEnabled else {
+        Self.store.lock.lock()
+        guard Self.store.isEnabled else {
+            Self.store.lock.unlock()
             return
         }
 
-        lock.lock()
-        let sequence = nextSequence
-        nextSequence += 1
+        let sequence = Self.store.nextSequence
+        Self.store.nextSequence += 1
         let breadcrumb = Breadcrumb(
             sequence: sequence,
-            elapsedSeconds: ProcessInfo.processInfo.systemUptime - startedAt,
+            elapsedSeconds: ProcessInfo.processInfo.systemUptime - Self.store.startedAt,
             event: event,
             result: result,
             route: route,
@@ -261,25 +287,28 @@ final class InputDiagnostics {
             detail: detail
         )
 
-        breadcrumbs.append(breadcrumb)
-        if breadcrumbs.count > capacity {
-            breadcrumbs.removeFirst(breadcrumbs.count - capacity)
+        Self.store.breadcrumbs.append(breadcrumb)
+        if Self.store.breadcrumbs.count > capacity {
+            Self.store.breadcrumbs.removeFirst(Self.store.breadcrumbs.count - capacity)
         }
-        lock.unlock()
+        Self.store.lock.unlock()
     }
 
     func clear() {
-        lock.lock()
-        breadcrumbs.removeAll(keepingCapacity: true)
-        lock.unlock()
+        Self.store.lock.lock()
+        Self.store.breadcrumbs.removeAll(keepingCapacity: true)
+        Self.store.nextSequence = 1
+        Self.store.startedAt = ProcessInfo.processInfo.systemUptime
+        Self.store.lock.unlock()
     }
 
     func report() -> String {
-        let snapshot = snapshotBreadcrumbs()
+        let (enabled, snapshot) = snapshotBreadcrumbs()
         var lines = [
             "AgentIME diagnostics",
             "privacy=typed_text_candidate_text_committed_text_and_file_paths_are_not_recorded",
-            "enabled=\(isEnabled)",
+            "buffer_scope=process_shared",
+            "enabled=\(enabled)",
             "capacity=\(capacity)",
             "count=\(snapshot.count)",
         ]
@@ -303,11 +332,12 @@ final class InputDiagnostics {
         )
     }
 
-    private func snapshotBreadcrumbs() -> [Breadcrumb] {
-        lock.lock()
-        let snapshot = breadcrumbs
-        lock.unlock()
-        return snapshot
+    private func snapshotBreadcrumbs() -> (Bool, [Breadcrumb]) {
+        Self.store.lock.lock()
+        let enabled = Self.store.isEnabled
+        let snapshot = Self.store.breadcrumbs
+        Self.store.lock.unlock()
+        return (enabled, snapshot)
     }
 
     private static func keyCategory(for keyCode: Int) -> KeyCategory {
